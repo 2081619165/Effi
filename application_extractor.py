@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import io
 import math
 import re
 import sys
@@ -16,6 +17,8 @@ from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 from typing import Any, Callable
+
+from diagnostics import record, record_resources, record_unhandled
 
 import cv2
 import customtkinter as ctk
@@ -136,7 +139,7 @@ class StageTimings:
 
 
 def print_performance_report(timings: StageTimings, total_elapsed: float) -> None:
-    """仅向终端输出固定阶段名称、调用次数和耗时。"""
+    """终端及本地日志保留固定阶段名称、调用次数和耗时。"""
     input_stages = (
         (("图片读取与预处理", timings.image_loading),)
         if timings.image_loading.calls else (
@@ -161,6 +164,7 @@ def print_performance_report(timings: StageTimings, total_elapsed: float) -> Non
     for name, metric in stages:
         print(f"[性能统计] {name}: 调用 {metric.calls} 次，累计 {metric.elapsed:.3f} 秒")
     print(f"[性能统计] 总耗时: {total_elapsed:.3f} 秒")
+    record("extraction timings total=%.3fs stages=%s", total_elapsed, "; ".join(f"{name}:calls={metric.calls},elapsed={metric.elapsed:.3f}s" for name, metric in stages))
     accounted = sum(metric.elapsed for metric in (
         timings.model_initialization, timings.pdf_open, timings.image_loading,
         timings.page_detection, timings.page_rendering, timings.page_ocr,
@@ -199,15 +203,12 @@ def _safe_exception_message(exc: Exception, private_path: Path | None) -> str:
 def print_extraction_exception(
     stage: str, exc: Exception, private_path: Path | None
 ) -> None:
-    """调试版控制台输出安全异常堆栈，不记录 OCR 内容。"""
-    # windowed 正式版没有原始标准错误流，仅在调试控制台输出详情。
-    if getattr(sys, "__stderr__", None) is None:
-        return
+    """正式版落盘脱敏堆栈，调试版同时保留控制台输出。"""
+    diagnostic_stream = io.StringIO()
 
-    sensitive_stage = stage.startswith(
-        ("申请信息 OCR", "字段定位与匹配", "局部补充 OCR")
-    )
-    print(f"[提取异常] 阶段：{stage}", file=sys.stderr)
+    # 标题 OCR 等阶段也可能把客户原文带入异常，正文采用白名单。
+    sensitive_stage = stage not in ("OCR 模型初始化", "提取准备")
+    print(f"[提取异常] 阶段：{stage}", file=diagnostic_stream)
 
     chain: list[tuple[str, BaseException]] = [("最外层异常", exc)]
     seen = {id(exc)}
@@ -227,7 +228,7 @@ def print_extraction_exception(
         chain.append((relation, next_exception))
         current = next_exception
 
-    print(f"[提取异常] 异常链：{len(chain)} 层", file=sys.stderr)
+    print(f"[提取异常] 异常链：{len(chain)} 层", file=diagnostic_stream)
     for index, (relation, chain_exc) in enumerate(chain, start=1):
         if sensitive_stage and not isinstance(chain_exc, (ImportError, OSError)):
             message = "为保护客户数据，已隐藏该阶段的异常正文"
@@ -237,21 +238,29 @@ def print_extraction_exception(
             f"{type(chain_exc).__module__}.{type(chain_exc).__qualname__}"
         )
         print(
-            f"[提取异常链 {index}] 关系：{relation}", file=sys.stderr
+            f"[提取异常链 {index}] 关系：{relation}", file=diagnostic_stream
         )
         print(
             f"[提取异常链 {index}] 类型：{exception_type}",
-            file=sys.stderr,
+            file=diagnostic_stream,
         )
-        print(f"[提取异常链 {index}] 信息：{message}", file=sys.stderr)
-        print(f"[提取异常链 {index}] 堆栈：", file=sys.stderr)
+        print(f"[提取异常链 {index}] 信息：{message}", file=diagnostic_stream)
+        print(
+            f"[提取异常链 {index}] winerror={getattr(chain_exc, 'winerror', None)} errno={getattr(chain_exc, 'errno', None)}",
+            file=diagnostic_stream,
+        )
+        print(f"[提取异常链 {index}] 堆栈：", file=diagnostic_stream)
         for frame in traceback.extract_tb(chain_exc.__traceback__):
-            location = "/".join(Path(frame.filename).parts[-3:])
+            location = Path(frame.filename).name
             print(
                 f"  {location}:{frame.lineno} in {frame.name}",
-                file=sys.stderr,
+                file=diagnostic_stream,
             )
-    sys.stderr.flush()
+    detail = diagnostic_stream.getvalue()
+    record("%s", detail)
+    if getattr(sys, "__stderr__", None) is not None:
+        print(detail, file=sys.stderr)
+        sys.stderr.flush()
 
 
 def extraction_failure_summary(stage: str, exc: Exception) -> str:
@@ -3083,7 +3092,9 @@ class ApplicationExtractor:
             "局部 OCR -；字段匹配 -"
         )
         self.status_canvas.yview_moveto(0)
+        record_resources(RESOURCE_DIR)
         if not models_are_ready():
+            record("extraction blocked: local models incomplete")
             self.top_status_var.set("提取失败，请检查提示")
             self.progress_var.set("本地 OCR 模型不可用")
             self.extraction_started_at = None
@@ -3127,6 +3138,7 @@ class ApplicationExtractor:
         forced_page_number: int | None = None,
     ) -> None:
         start = time.perf_counter()
+        record("extraction started input=%s", "image" if path.suffix.lower() in IMAGE_SUFFIXES else "pdf")
         failure_stage = "提取准备"
         pages: list[PageOCR] = []
         page_images: dict[int, np.ndarray] = {}
@@ -3215,8 +3227,10 @@ class ApplicationExtractor:
 
                 page_count = document.page_count
                 if self.ocr_engine is None:
+                    failure_stage = "OCR 模型初始化"
                     stage_start = time.perf_counter()
                     with suppress_library_output():
+                        record("OCR initialization requested")
                         self.ocr_engine = create_ocr(use_local_models=True)
                     model_initialization = StageMetric(1, time.perf_counter() - stage_start)
                 self.seal_panel.pdf_reader.prepare(path)
@@ -3240,6 +3254,7 @@ class ApplicationExtractor:
                             failure_stage = "OCR 模型初始化"
                             stage_start = time.perf_counter()
                             with suppress_library_output():
+                                record("OCR initialization requested")
                                 self.ocr_engine = create_ocr(use_local_models=True)
                             model_initialization = StageMetric(
                                 1, time.perf_counter() - stage_start
@@ -3260,6 +3275,7 @@ class ApplicationExtractor:
                 failure_stage = "OCR 模型初始化"
                 stage_start = time.perf_counter()
                 with suppress_library_output():
+                    record("OCR initialization requested")
                     self.ocr_engine = create_ocr(use_local_models=True)
                 model_initialization = StageMetric(
                     1, time.perf_counter() - stage_start
@@ -3578,6 +3594,7 @@ def main() -> None:
     ctk.set_appearance_mode("light")
     ctk.set_default_color_theme("blue")
     root = ctk.CTk()
+    root.report_callback_exception = lambda kind, exc, tb: record_unhandled("Tk callback", kind, exc, tb)
     ApplicationExtractor(root)
     root.mainloop()
 
