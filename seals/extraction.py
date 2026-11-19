@@ -1,6 +1,6 @@
 """读取原始图片字节，候选是否为印章由客服确认。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 import warnings
@@ -35,6 +35,47 @@ def candidate_from_bytes(data: bytes, context: str) -> SealCandidate:
             width, height = image.size
     DocxImage.from_blob(data)
     return SealCandidate(data, width, height, context)
+
+
+def read_seal_images(path: Path):
+    """沿用独立图片直用、DOCX 原图待框选的来源规则。"""
+    if path.suffix.lower() == ".docx":
+        return extract_docx_images(path)
+    if path.suffix.lower() in {".png", ".jpg", ".jpeg"}:
+        original = candidate_from_bytes(path.read_bytes(), "图片原图，可直接使用或框选裁剪")
+        return [original], "已读取原始图片，可直接使用或框选裁剪"
+    raise ValueError("不支持的印章来源")
+
+
+def pdf_candidates(source, existing):
+    for page in source.matches:
+        if page not in existing and page in source.thumbnails:
+            candidate = candidate_from_bytes(source.thumbnails[page], f"PDF 第 {page} 页 · 待框选")
+            yield replace(candidate, selectable=False, position=(page, 0, 0), pdf_page=page)
+
+
+class UnsupportedCropMode(ValueError):
+    pass
+
+
+def crop_candidate(source, original, original_data, bounds):
+    """按原图像素保存 PNG，同时保留原图和页码以便重裁。"""
+    if (not isinstance(bounds, (tuple, list)) or len(bounds) != 4
+            or any(type(value) is not int for value in bounds)):
+        raise ValueError("请提供整数像素坐标")
+    left, top, right, bottom = bounds
+    if not (0 <= left < right <= original.width and 0 <= top < bottom <= original.height):
+        raise ValueError("选区超出原图范围")
+    cropped = original.crop(bounds)
+    if cropped.mode not in {"1", "L", "LA", "P", "RGB", "RGBA", "I", "I;16"}:
+        raise UnsupportedCropMode("该颜色模式无法无损保存为 PNG")
+    output = BytesIO()
+    cropped.save(output, format="PNG")
+    context = (f"PDF 第 {source.pdf_page} 页人工裁剪" if source.pdf_page is not None
+               else "人工框选的实际裁剪图片")
+    candidate = candidate_from_bytes(output.getvalue(), context)
+    return replace(candidate, position=(source.position[0], top, left),
+                   source_data=original_data, pdf_page=source.pdf_page)
 
 
 def extract_docx_images(path: Path) -> tuple[list[SealCandidate], str]:

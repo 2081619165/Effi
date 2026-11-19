@@ -2363,6 +2363,301 @@ def supplement_with_local_ocr(
     )
 
 
+def application_word_values(template_name, field_data):
+    """取出两套申请表各自使用的现有字段。"""
+    keys = ["company_name", "credit_code", "agent_name", "agent_id", "agent_mobile", "agent_email"]
+    if template_name == INSTITUTION_TEMPLATE:
+        keys.insert(2, "company_address")
+    else:
+        keys.extend(("legal_name", "legal_id", "personal_mobile"))
+    return {key: field_data[key].strip() for key in keys}
+
+
+def application_word_name_is_safe(output_path, values):
+    safe_stem = re.sub(r"[^0-9A-Za-z]", "", output_path.stem).lower()
+    for key in ("credit_code", "agent_id", "agent_mobile", "legal_id", "personal_mobile"):
+        sensitive = re.sub(r"[^0-9A-Za-z]", "", values.get(key, "")).lower()
+        if len(sensitive) >= 7 and sensitive in safe_stem:
+            return False
+    return True
+
+
+def run_application_extraction(
+    path, reader, *, forced_page_number=None, cancelled=lambda: False,
+    on_result, on_page_required, on_stage=lambda stage: None,
+    on_target=lambda page, count: None, on_local=lambda name: None,
+    after_pdf=lambda: None, debug_id=False,
+):
+    """在共享 PDF 锁内执行同一套识别流程，由调用方负责交付界面事件。"""
+    waiting = time.perf_counter()
+    with reader.lock:
+        if cancelled():
+            return
+        _extract_application_serial(
+            path, reader, forced_page_number, time.perf_counter() - waiting,
+            cancelled, on_result, on_page_required, on_stage, on_target,
+            on_local, after_pdf, debug_id,
+        )
+
+
+def _extract_application_serial(
+    path, reader, forced_page_number, lock_wait, cancelled, on_result,
+    on_page_required, on_stage, on_target, on_local, after_pdf, debug_id,
+):
+    start = time.perf_counter()
+    record("extraction started input=%s", "image" if path.suffix.lower() in IMAGE_SUFFIXES else "pdf")
+    failure_stage = "提取准备"
+    pages: list[PageOCR] = []
+    page_images: dict[int, np.ndarray] = {}
+    document: pymupdf.Document | None = None
+    model_initialization = StageMetric()
+    pdf_open = StageMetric()
+    image_loading = StageMetric()
+    is_image = path.suffix.lower() in IMAGE_SUFFIXES
+    page_detection_calls = 0
+    page_detection_elapsed = 0.0
+    page_rendering_calls = 0
+    page_rendering_elapsed = 0.0
+    page_ocr_calls = 0
+    page_ocr_elapsed = 0.0
+    field_matching = StageMetric()
+    local_supplement = StageMetric()
+    model_reused = reader.engine is not None
+    seal_lookup = StageMetric()
+    title_metrics = dict(render=0.0, ocr=0.0, calls=0)
+    local_metrics = dict(render=0.0, render_calls=0, ocr=0.0, calls=0)
+
+    def current_timings() -> StageTimings:
+        return StageTimings(
+            model_initialization=model_initialization,
+            pdf_open=pdf_open,
+            page_detection=StageMetric(
+                page_detection_calls, page_detection_elapsed
+            ),
+            page_rendering=StageMetric(
+                page_rendering_calls, page_rendering_elapsed
+            ),
+            page_ocr=StageMetric(page_ocr_calls, page_ocr_elapsed),
+            local_supplement=local_supplement,
+            field_matching=field_matching,
+            model_reused=model_reused,
+            image_loading=image_loading,
+            seal_lookup=seal_lookup,
+            title_ocr=StageMetric(title_metrics['calls'], title_metrics['ocr']),
+            title_render=StageMetric(title_metrics['calls'], title_metrics['render']),
+            lock_wait=StageMetric(1, lock_wait),
+            local_render=StageMetric(local_metrics["render_calls"], local_metrics["render"]),
+        )
+
+    try:
+        if is_image:
+            failure_stage = "图片读取与预处理"
+            on_stage(failure_stage)
+            stage_start = time.perf_counter()
+            try:
+                image = read_image(path)
+            finally:
+                image_loading = StageMetric(1, time.perf_counter() - stage_start)
+            target_page_number = page_count = 1
+        else:
+            failure_stage = "PDF 打开"
+            on_stage(failure_stage)
+            stage_start = time.perf_counter()
+            document = pymupdf.open(path)
+            pdf_open = StageMetric(1, time.perf_counter() - stage_start)
+            if document.needs_pass or document.page_count == 0:
+                raise ValueError("unsupported PDF")
+
+            page_count = document.page_count
+            if reader.engine is None:
+                failure_stage = "OCR 模型初始化"
+                on_stage(failure_stage)
+                stage_start = time.perf_counter()
+                with suppress_library_output():
+                    record("OCR initialization requested")
+                    reader.engine = create_ocr(use_local_models=True)
+                model_initialization = StageMetric(1, time.perf_counter() - stage_start)
+            reader.prepare(path)
+            if forced_page_number is not None:
+                if not 1 <= forced_page_number <= page_count:
+                    raise ValueError("invalid page number")
+                target_page_number = forced_page_number
+            else:
+                failure_stage = "目标页文字层定位"
+                on_stage(failure_stage)
+                stage_start = time.perf_counter()
+                text_matches = find_title_pages_in_text_layer(document)
+                page_detection_calls += page_count
+                page_detection_elapsed += time.perf_counter() - stage_start
+                if len(text_matches) == 1:
+                    target_page_number = text_matches[0]
+                elif len(text_matches) > 1:
+                    raise TargetPageSelectionRequired(page_count)
+                else:
+                    if reader.engine is None:
+                        failure_stage = "OCR 模型初始化"
+                        on_stage(failure_stage)
+                        stage_start = time.perf_counter()
+                        with suppress_library_output():
+                            record("OCR initialization requested")
+                            reader.engine = create_ocr(use_local_models=True)
+                        model_initialization = StageMetric(
+                            1, time.perf_counter() - stage_start
+                        )
+                    failure_stage = "目标页标题 OCR"
+                    on_stage(failure_stage)
+                    stage_start = time.perf_counter()
+                    ocr_matches = find_title_pages_with_low_resolution_ocr(
+                        document, reader.engine, reader.full_items,
+                        reader.title_items, title_metrics
+                    )
+                    page_detection_calls += page_count
+                    page_detection_elapsed += time.perf_counter() - stage_start
+                    if len(ocr_matches) != 1:
+                        raise TargetPageSelectionRequired(page_count)
+                    target_page_number = ocr_matches[0]
+
+        if reader.engine is None:
+            failure_stage = "OCR 模型初始化"
+            on_stage(failure_stage)
+            stage_start = time.perf_counter()
+            with suppress_library_output():
+                record("OCR initialization requested")
+                reader.engine = create_ocr(use_local_models=True)
+            model_initialization = StageMetric(
+                1, time.perf_counter() - stage_start
+            )
+
+        if cancelled():
+            return
+        on_target(target_page_number, page_count)
+        if not is_image:
+            failure_stage = "目标页渲染"
+            on_stage(failure_stage)
+            target_page = document.load_page(target_page_number - 1)
+            stage_start = time.perf_counter()
+            page_rendering_calls = 1
+            image = render_page(target_page)
+            page_rendering_elapsed = time.perf_counter() - stage_start
+        failure_stage = "申请信息表格定位"
+        on_stage(failure_stage)
+        table_region = detect_application_table_region(image)
+        if table_region is None:
+            if is_image:
+                raise ImageInputError("未能定位申请信息表格，请选择清晰、端正且包含完整表格的图片。")
+            raise ValueError("application table not reliably located")
+        x0, y0, x1, y1 = table_region
+        table_image = image[y0:y1, x0:x1]
+        if table_image.size == 0:
+            raise ValueError("empty application table")
+
+        failure_stage = "申请信息 OCR"
+        on_stage(failure_stage)
+        stage_start = time.perf_counter()
+        page_ocr_calls = 1
+        try:
+            with suppress_library_output():
+                ocr_results = reader.engine.predict(table_image)
+                cropped_items = extract_ocr_items(ocr_results, target_page_number)
+        finally:
+            page_ocr_elapsed = time.perf_counter() - stage_start
+        items = offset_ocr_items(cropped_items, x0, y0)
+        pages.append(PageOCR(tuple(items), image.shape[1], image.shape[0]))
+        page_images[target_page_number] = image
+        del table_image, cropped_items, items, ocr_results
+
+        failure_stage = "字段定位与匹配"
+        on_stage(failure_stage)
+        stage_start = time.perf_counter()
+        extracted = extract_application_fields(tuple(pages))
+        local_region_keys: set[str] = set()
+        for key in ("company_name", "credit_code"):
+            original = extracted[key]
+            refined = refine_centered_table_field(
+                SPEC_BY_KEY[key], tuple(pages), page_images, original
+            )
+            extracted[key] = refined
+            if refined is not original:
+                local_region_keys.add(key)
+        original_legal = extracted["legal_name"]
+        extracted["legal_name"] = refine_legal_name_result(
+            tuple(pages), page_images, original_legal
+        )
+        if extracted["legal_name"] is not original_legal:
+            local_region_keys.add("legal_name")
+        extracted["personal_mobile"] = extract_personal_mobile(
+            tuple(pages), page_images
+        )
+        if extracted["personal_mobile"].regions:
+            local_region_keys.add("personal_mobile")
+        field_matching = StageMetric(1, time.perf_counter() - stage_start)
+
+        # 主表 OCR 缺失时，每个重点字段最多补充识别一次。
+        local_elapsed = 0.0
+        for key in (
+            "company_name",
+            "credit_code",
+            "legal_name",
+            "personal_mobile",
+        ):
+            if key not in local_region_keys:
+                continue
+            spec = SPEC_BY_KEY[key]
+            result = extracted[key]
+            if result.recognized or len(result.regions) != 1:
+                continue
+            on_local(spec.name)
+            failure_stage = f"局部补充 OCR（{spec.name}）"
+            on_stage(failure_stage)
+            local_started = time.perf_counter()
+            extracted[key] = supplement_with_local_ocr(
+                spec,
+                result,
+                document,
+                reader.engine,
+                page_images if is_image else None,
+                local_metrics,
+            )
+            local_elapsed += time.perf_counter() - local_started
+        local_supplement = StageMetric(local_metrics["calls"], local_metrics["ocr"])
+        field_matching = StageMetric(field_matching.calls, field_matching.elapsed
+                                    + max(0.0, local_elapsed - local_metrics["render"] - local_metrics["ocr"]))
+        elapsed = time.perf_counter() - start
+        timings = current_timings()
+        print_performance_report(timings, elapsed)
+        if debug_id:
+            diagnostic_started = time.perf_counter()
+            try:
+                diagnose_id_numbers(tuple(pages), page_images, reader.engine)
+            except Exception:
+                print("[身份证诊断] 诊断未完成，已隐藏异常正文；不影响正常字段结果")
+            print(f"[身份证诊断] 独立诊断耗时={time.perf_counter() - diagnostic_started:.3f}秒")
+        pages.clear()
+        page_images.clear()
+        if not cancelled():
+            on_result(extracted, elapsed, timings, True, "")
+            if not is_image:
+                after_pdf()
+    except TargetPageSelectionRequired as exc:
+        elapsed = time.perf_counter() - start
+        timings = current_timings()
+        print_performance_report(timings, elapsed)
+        if not cancelled():
+            on_page_required(exc.page_count, elapsed, timings)
+            if not is_image:
+                after_pdf()
+    except Exception as exc:
+        elapsed = time.perf_counter() - start
+        timings = current_timings()
+        print_performance_report(timings, elapsed)
+        print_extraction_exception(failure_stage, exc, path)
+        if not cancelled():
+            on_result({}, elapsed, timings, False, extraction_failure_summary(failure_stage, exc))
+    finally:
+        if document is not None:
+            document.close()
+
+
 class TemplateComboBox(ctk.CTkComboBox):
     """保留原生矩形边框，分离白色按钮背景与外边线颜色。"""
 
@@ -2415,7 +2710,6 @@ class ApplicationExtractor:
         self.heading_font = ctk.CTkFont(family="Microsoft YaHei UI", size=14, weight="bold")
 
         self.pdf_path: Path | None = None
-        self.ocr_engine: Any | None = None
         self.busy = False
         self.closed = False
         self.request_number = 0
@@ -3005,34 +3299,13 @@ class ApplicationExtractor:
             messagebox.showerror("无法生成", "输出文件必须使用 .docx 扩展名。")
             return
 
-        value_keys = [
-            "company_name",
-            "credit_code",
-            "agent_name",
-            "agent_id",
-            "agent_mobile",
-            "agent_email",
-        ]
-        # 个人模板不读取单位法定地址。
-        if template_name == INSTITUTION_TEMPLATE:
-            value_keys.insert(2, "company_address")
-        else:
-            value_keys.extend(("legal_name", "legal_id", "personal_mobile"))
-        values = {
-            key: self.field_data[key].strip()
-            for key in value_keys
-        }
-        safe_stem = re.sub(r"[^0-9A-Za-z]", "", output_path.stem).lower()
-        for key in (
-            "credit_code", "agent_id", "agent_mobile", "legal_id", "personal_mobile"
-        ):
-            sensitive = re.sub(r"[^0-9A-Za-z]", "", values.get(key, "")).lower()
-            if len(sensitive) >= 7 and sensitive in safe_stem:
-                messagebox.showerror(
-                    "文件名不安全",
-                    "文件名不得包含证件号码、手机号或统一社会信用代码。",
-                )
-                return
+        values = application_word_values(template_name, self.field_data)
+        if not application_word_name_is_safe(output_path, values):
+            messagebox.showerror(
+                "文件名不安全",
+                "文件名不得包含证件号码、手机号或统一社会信用代码。",
+            )
+            return
 
         try:
             fill_word_template(template_path, output_path, values, seals=seals)
@@ -3123,329 +3396,41 @@ class ApplicationExtractor:
     def _extract_worker(
         self, path: Path, request_number: int, forced_page_number: int | None = None,
     ) -> None:
-        # 与独立印章查找共用可重入锁，同一模型始终串行推理。
-        waiting = time.perf_counter()
-        with self.seal_panel.pdf_reader.lock:
-            self.ocr_lock_wait = time.perf_counter() - waiting
-            if self.ocr_engine is None:
-                self.ocr_engine = self.seal_panel.pdf_reader.engine
-            self._extract_worker_serial(path, request_number, forced_page_number)
-
-    def _extract_worker_serial(
-        self,
-        path: Path,
-        request_number: int,
-        forced_page_number: int | None = None,
-    ) -> None:
-        start = time.perf_counter()
-        record("extraction started input=%s", "image" if path.suffix.lower() in IMAGE_SUFFIXES else "pdf")
-        failure_stage = "提取准备"
-        pages: list[PageOCR] = []
-        page_images: dict[int, np.ndarray] = {}
-        document: pymupdf.Document | None = None
-        model_initialization = StageMetric()
-        pdf_open = StageMetric()
-        image_loading = StageMetric()
-        is_image = path.suffix.lower() in IMAGE_SUFFIXES
-        page_detection_calls = 0
-        page_detection_elapsed = 0.0
-        page_rendering_calls = 0
-        page_rendering_elapsed = 0.0
-        page_ocr_calls = 0
-        page_ocr_elapsed = 0.0
-        field_matching = StageMetric()
-        local_supplement = StageMetric()
-        model_reused = self.ocr_engine is not None
-        seal_lookup = StageMetric()
-        title_metrics = dict(render=0.0, ocr=0.0, calls=0)
-        local_metrics = dict(render=0.0, render_calls=0, ocr=0.0, calls=0)
-
-        def current_timings() -> StageTimings:
-            return StageTimings(
-                model_initialization=model_initialization,
-                pdf_open=pdf_open,
-                page_detection=StageMetric(
-                    page_detection_calls, page_detection_elapsed
-                ),
-                page_rendering=StageMetric(
-                    page_rendering_calls, page_rendering_elapsed
-                ),
-                page_ocr=StageMetric(page_ocr_calls, page_ocr_elapsed),
-                local_supplement=local_supplement,
-                field_matching=field_matching,
-                model_reused=model_reused,
-                image_loading=image_loading,
-                seal_lookup=seal_lookup,
-                title_ocr=StageMetric(title_metrics['calls'], title_metrics['ocr']),
-                title_render=StageMetric(title_metrics['calls'], title_metrics['render']),
-                lock_wait=StageMetric(1, self.ocr_lock_wait),
-                local_render=StageMetric(local_metrics["render_calls"], local_metrics["render"]),
-            )
-
-        panel_token = self.seal_request_token if not is_image else None
+        reader = self.seal_panel.pdf_reader
+        panel_token = self.seal_request_token if path.suffix.lower() == ".pdf" else None
 
         def locate_seals():
-            nonlocal seal_lookup
             if self.closed or request_number != self.request_number or panel_token != self.seal_panel.generation:
                 return
             seal_started = time.perf_counter()
             try:
-                seal_source = self.seal_panel.pdf_reader.find(path,
+                seal_source = reader.find(path,
                     lambda text: self.root.after(0, self.seal_panel.pdf_progress, panel_token, text),
                     lambda: self.closed or request_number != self.request_number or panel_token != self.seal_panel.generation,
-                    engine=self.ocr_engine, allow_ocr=False)
+                    engine=reader.engine, allow_ocr=False)
             except Exception:
                 seal_source = None
                 if not self.closed:
                     self.root.after(0, self.seal_panel.pdf_progress, panel_token,
                                     "印章页面查找失败，可稍后单独重新查找；客户信息继续提取")
-            seal_lookup = StageMetric(1, time.perf_counter() - seal_started)
             if seal_source is not None and not self.closed:
-                cached = self.seal_panel.pdf_reader.last_cache_hit
+                cached = reader.last_cache_hit
                 print(f"[印章自动轻量查找] elapsed={time.perf_counter() - seal_started:.3f}s cached={cached} pages={len(seal_source.matches)} "
-                          + ("" if cached else " ".join(
-                              f"{key}={int(value)}" if key in {"ocr_calls", "reused", "deferred"} else f"{key}={value:.3f}s"
-                              for key, value in seal_source.timings.items())))
+                      + ("" if cached else " ".join(
+                          f"{key}={int(value)}" if key in {"ocr_calls", "reused", "deferred"} else f"{key}={value:.3f}s"
+                          for key, value in seal_source.timings.items())))
                 self.root.after(0, self.seal_panel.accept_pdf_source, panel_token, seal_source)
 
-        try:
-            if is_image:
-                failure_stage = "图片读取与预处理"
-                stage_start = time.perf_counter()
-                try:
-                    image = read_image(path)
-                finally:
-                    image_loading = StageMetric(1, time.perf_counter() - stage_start)
-                target_page_number = page_count = 1
-            else:
-                failure_stage = "PDF 打开"
-                stage_start = time.perf_counter()
-                document = pymupdf.open(path)
-                pdf_open = StageMetric(1, time.perf_counter() - stage_start)
-                if document.needs_pass or document.page_count == 0:
-                    raise ValueError("unsupported PDF")
-
-                page_count = document.page_count
-                if self.ocr_engine is None:
-                    failure_stage = "OCR 模型初始化"
-                    stage_start = time.perf_counter()
-                    with suppress_library_output():
-                        record("OCR initialization requested")
-                        self.ocr_engine = create_ocr(use_local_models=True)
-                    model_initialization = StageMetric(1, time.perf_counter() - stage_start)
-                self.seal_panel.pdf_reader.prepare(path)
-                self.seal_panel.pdf_reader.engine = self.ocr_engine
-                if forced_page_number is not None:
-                    if not 1 <= forced_page_number <= page_count:
-                        raise ValueError("invalid page number")
-                    target_page_number = forced_page_number
-                else:
-                    failure_stage = "目标页文字层定位"
-                    stage_start = time.perf_counter()
-                    text_matches = find_title_pages_in_text_layer(document)
-                    page_detection_calls += page_count
-                    page_detection_elapsed += time.perf_counter() - stage_start
-                    if len(text_matches) == 1:
-                        target_page_number = text_matches[0]
-                    elif len(text_matches) > 1:
-                        raise TargetPageSelectionRequired(page_count)
-                    else:
-                        if self.ocr_engine is None:
-                            failure_stage = "OCR 模型初始化"
-                            stage_start = time.perf_counter()
-                            with suppress_library_output():
-                                record("OCR initialization requested")
-                                self.ocr_engine = create_ocr(use_local_models=True)
-                            model_initialization = StageMetric(
-                                1, time.perf_counter() - stage_start
-                            )
-                        failure_stage = "目标页标题 OCR"
-                        stage_start = time.perf_counter()
-                        ocr_matches = find_title_pages_with_low_resolution_ocr(
-                            document, self.ocr_engine, self.seal_panel.pdf_reader.full_items,
-                            self.seal_panel.pdf_reader.title_items, title_metrics
-                        )
-                        page_detection_calls += page_count
-                        page_detection_elapsed += time.perf_counter() - stage_start
-                        if len(ocr_matches) != 1:
-                            raise TargetPageSelectionRequired(page_count)
-                        target_page_number = ocr_matches[0]
-
-            if self.ocr_engine is None:
-                failure_stage = "OCR 模型初始化"
-                stage_start = time.perf_counter()
-                with suppress_library_output():
-                    record("OCR initialization requested")
-                    self.ocr_engine = create_ocr(use_local_models=True)
-                model_initialization = StageMetric(
-                    1, time.perf_counter() - stage_start
-                )
-
-            if self.closed:
-                return
-            self.seal_panel.pdf_reader.engine = self.ocr_engine
-            self.root.after(
-                0,
-                self._update_progress,
-                request_number,
-                target_page_number,
-                page_count,
-            )
-            if not is_image:
-                failure_stage = "目标页渲染"
-                target_page = document.load_page(target_page_number - 1)
-                stage_start = time.perf_counter()
-                page_rendering_calls = 1
-                image = render_page(target_page)
-                page_rendering_elapsed = time.perf_counter() - stage_start
-            failure_stage = "申请信息表格定位"
-            table_region = detect_application_table_region(image)
-            if table_region is None:
-                if is_image:
-                    raise ImageInputError("未能定位申请信息表格，请选择清晰、端正且包含完整表格的图片。")
-                raise ValueError("application table not reliably located")
-            x0, y0, x1, y1 = table_region
-            table_image = image[y0:y1, x0:x1]
-            if table_image.size == 0:
-                raise ValueError("empty application table")
-
-            failure_stage = "申请信息 OCR"
-            stage_start = time.perf_counter()
-            page_ocr_calls = 1
-            try:
-                with suppress_library_output():
-                    ocr_results = self.ocr_engine.predict(table_image)
-                    cropped_items = extract_ocr_items(ocr_results, target_page_number)
-            finally:
-                page_ocr_elapsed = time.perf_counter() - stage_start
-            items = offset_ocr_items(cropped_items, x0, y0)
-            pages.append(PageOCR(tuple(items), image.shape[1], image.shape[0]))
-            page_images[target_page_number] = image
-            del table_image, cropped_items, items, ocr_results
-
-            failure_stage = "字段定位与匹配"
-            stage_start = time.perf_counter()
-            extracted = extract_application_fields(tuple(pages))
-            local_region_keys: set[str] = set()
-            for key in ("company_name", "credit_code"):
-                original = extracted[key]
-                refined = refine_centered_table_field(
-                    SPEC_BY_KEY[key], tuple(pages), page_images, original
-                )
-                extracted[key] = refined
-                if refined is not original:
-                    local_region_keys.add(key)
-            original_legal = extracted["legal_name"]
-            extracted["legal_name"] = refine_legal_name_result(
-                tuple(pages), page_images, original_legal
-            )
-            if extracted["legal_name"] is not original_legal:
-                local_region_keys.add("legal_name")
-            extracted["personal_mobile"] = extract_personal_mobile(
-                tuple(pages), page_images
-            )
-            if extracted["personal_mobile"].regions:
-                local_region_keys.add("personal_mobile")
-            field_matching = StageMetric(1, time.perf_counter() - stage_start)
-
-            # 主表 OCR 缺失时，每个重点字段最多补充识别一次。
-            local_elapsed = 0.0
-            for key in (
-                "company_name",
-                "credit_code",
-                "legal_name",
-                "personal_mobile",
-            ):
-                if key not in local_region_keys:
-                    continue
-                spec = SPEC_BY_KEY[key]
-                result = extracted[key]
-                if result.recognized or len(result.regions) != 1:
-                    continue
-                self.root.after(
-                    0,
-                    self._update_local_progress,
-                    request_number,
-                    spec.name,
-                )
-                failure_stage = f"局部补充 OCR（{spec.name}）"
-                local_started = time.perf_counter()
-                extracted[key] = supplement_with_local_ocr(
-                    spec,
-                    result,
-                    document,
-                    self.ocr_engine,
-                    page_images if is_image else None,
-                    local_metrics,
-                )
-                local_elapsed += time.perf_counter() - local_started
-            local_supplement = StageMetric(local_metrics["calls"], local_metrics["ocr"])
-            field_matching = StageMetric(field_matching.calls, field_matching.elapsed
-                                        + max(0.0, local_elapsed - local_metrics["render"] - local_metrics["ocr"]))
-            elapsed = time.perf_counter() - start
-            timings = current_timings()
-            print_performance_report(timings, elapsed)
-            if os.environ.get("EFFI_DEBUG_ID", "").strip().lower() in {"1", "true", "yes"}:
-                diagnostic_started = time.perf_counter()
-                try:
-                    diagnose_id_numbers(tuple(pages), page_images, self.ocr_engine)
-                except Exception:
-                    print("[身份证诊断] 诊断未完成，已隐藏异常正文；不影响正常字段结果")
-                print(f"[身份证诊断] 独立诊断耗时={time.perf_counter() - diagnostic_started:.3f}秒")
-            pages.clear()
-            page_images.clear()
-            if not self.closed:
-                self.root.after(
-                    0,
-                    self._finish_extraction,
-                    request_number,
-                    extracted,
-                    elapsed,
-                    timings,
-                    True,
-                )
-                if not is_image:
-                    locate_seals()
-        except TargetPageSelectionRequired as exc:
-            elapsed = time.perf_counter() - start
-            timings = current_timings()
-            print_performance_report(timings, elapsed)
-            pages.clear()
-            page_images.clear()
-            if not self.closed:
-                self.root.after(
-                    0,
-                    self._request_manual_target_page,
-                    path,
-                    request_number,
-                    exc.page_count,
-                    elapsed,
-                    timings,
-                )
-                if not is_image:
-                    locate_seals()
-        except Exception as exc:
-            elapsed = time.perf_counter() - start
-            timings = current_timings()
-            print_performance_report(timings, elapsed)
-            print_extraction_exception(failure_stage, exc, path)
-            failure_reason = extraction_failure_summary(failure_stage, exc)
-            pages.clear()
-            page_images.clear()
-            if not self.closed:
-                self.root.after(
-                    0,
-                    self._finish_extraction,
-                    request_number,
-                    {},
-                    elapsed,
-                    timings,
-                    False,
-                    failure_reason,
-                )
-        finally:
-            if document is not None:
-                document.close()
+        run_application_extraction(
+            path, reader, forced_page_number=forced_page_number,
+            cancelled=lambda: self.closed or request_number != self.request_number,
+            on_result=lambda *args: self.root.after(0, self._finish_extraction, request_number, *args),
+            on_page_required=lambda *args: self.root.after(0, self._request_manual_target_page, path, request_number, *args),
+            on_target=lambda *args: self.root.after(0, self._update_progress, request_number, *args),
+            on_local=lambda name: self.root.after(0, self._update_local_progress, request_number, name),
+            after_pdf=locate_seals,
+            debug_id=os.environ.get("EFFI_DEBUG_ID", "").strip().lower() in {"1", "true", "yes"},
+        )
 
     def _request_manual_target_page(
         self,
@@ -3583,7 +3568,6 @@ class ApplicationExtractor:
         self.closed = True
         self.request_number += 1
         self.pdf_path = None
-        self.ocr_engine = None
         self.updating_fields = True
         for key in FIELD_KEYS:
             self._set_field_value(key, "")

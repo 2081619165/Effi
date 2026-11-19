@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Effi - 机构与个人申请信息核对系统 (工作台模式)</title>
+  <style>
+    /* =========================================================
+       设计语言：Microsoft Fluent 2 + shadcn/ui Mira 高密度工作台
+       ========================================================= */
+    :root {
+      /* 亮色模式 (Mica Light) */
+      --bg-desktop: radial-gradient(circle at 50% 20%, #1e293b 0%, #090d16 100%);
+      --win-bg: #f8fafc;
+      --win-surface: #ffffff;
+      --win-sidebar: #f1f5f9;
+      --win-card: #ffffff;
+      --win-subtle: #f8fafc;
+      --win-hover: #f1f5f9;
+      --win-active: #e2e8f0;
+
+      --win-border: #e2e8f0;
+      --win-border-subtle: #f1f5f9;
+      --win-border-strong: #cbd5e1;
+      --win-border-focus: #0f172a;
+
+      --text-main: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --text-subtle: #94a3b8;
+
+      /* 莫兰迪微光色系 (低饱和度、克制专业) */
+      --badge-blue-bg: #f0f7ff;
+      --badge-blue-text: #0284c7;
+      --badge-blue-border: #e0f2fe;
+
+      --badge-amber-bg: #fffbeb;
+      --badge-amber-text: #b45309;
+      --badge-amber-border: #fef3c7;
+
+      --badge-green-bg: #f0fdf4;
+      --badge-green-text: #15803d;
+      --badge-green-border: #dcfce7;
+
+      --badge-red-bg: #fef2f2;
+      --badge-red-text: #b91c1c;
+      --badge-red-border: #fee2e2;
+
+      /* 主操作按钮 (深炭黑 + 内高光) */
+      --btn-primary-bg: #0f172a;
+      --btn-primary-hover: #1e293b;
+      --btn-primary-text: #ffffff;
+      --btn-primary-shadow: 0 1px 2px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+
+      --checker-1: #f8fafc;
+      --checker-2: #e2e8f0;
+
+      --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Microsoft YaHei UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+    }
+
+    /* 深色模式 (Mica Dark / Zinc) */
+    .dark-theme {
+      --bg-desktop: radial-gradient(circle at 50% 20%, #09090b 0%, #000000 100%);
+      --win-bg: #09090b;
+      --win-surface: #121215;
+      --win-sidebar: #0e0e11;
+      --win-card: #18181b;
+      --win-subtle: #18181b;
+      --win-hover: #27272a;
+      --win-active: #3f3f46;
+
+      --win-border: #27272a;
+      --win-border-subtle: #1e1e24;
+      --win-border-strong: #3f3f46;
+      --win-border-focus: #f4f4f5;
+
+      --text-main: #f4f4f5;
+      --text-secondary: #e4e4e7;
+      --text-muted: #a1a1aa;
+      --text-subtle: #71717a;
+
+      --badge-blue-bg: rgba(2, 132, 199, 0.12);
+      --badge-blue-text: #38bdf8;
+      --badge-blue-border: rgba(56, 189, 248, 0.2);
+
+      --badge-amber-bg: rgba(217, 119, 6, 0.12);
+      --badge-amber-text: #fbbf24;
+      --badge-amber-border: rgba(251, 191, 36, 0.2);
+
+      --badge-green-bg: rgba(22, 163, 74, 0.12);
+      --badge-green-text: #4ade80;
+      --badge-green-border: rgba(74, 222, 128, 0.2);
+
+      --badge-red-bg: rgba(220, 38, 38, 0.12);
+      --badge-red-text: #f87171;
+      --badge-red-border: rgba(248, 113, 113, 0.2);
+
+      --btn-primary-bg: #fafafa;
+      --btn-primary-hover: #f4f4f5;
+      --btn-primary-text: #09090b;
+      --btn-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+
+      --checker-1: #18181b;
+      --checker-2: #27272a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-desktop);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    /* 桌面工作台主窗口 (固定 1220 x 760) */
+    .win-window {
+      width: 1220px;
+      height: 760px;
+      background: var(--win-bg);
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 32px 70px -15px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.2);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    /* 1. 顶部云母标题栏 (38px) */
+    .win-titlebar {
+      height: 38px;
+      background: var(--win-surface);
+      border-bottom: 1px solid var(--win-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 0 0 12px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 320px;
+    }
+    .app-brand-icon {
+      width: 22px;
+      height: 22px;
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+    .app-brand-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-main);
+      letter-spacing: -0.2px;
+    }
+    .app-sub-pill {
+      font-size: 10px;
+      color: var(--text-muted);
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    /* 标题栏居中胶囊：文件切换器与快速提取 */
+    .titlebar-center {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .file-capsule {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      padding: 2px 6px 2px 10px;
+      border-radius: 20px;
+      font-size: 11.5px;
+      transition: all 0.15s ease;
+    }
+    .file-capsule:hover {
+      border-color: var(--win-border-strong);
+      background: var(--win-hover);
+    }
+    .capsule-file-name {
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .capsule-meta {
+      color: var(--text-muted);
+      font-size: 11px;
+      border-left: 1px solid var(--win-border);
+      padding-left: 6px;
+    }
+    .capsule-btn {
+      background: var(--win-surface);
+      border: 1px solid var(--win-border);
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .capsule-btn:hover {
+      background: var(--win-active);
+      color: var(--text-main);
+    }
+    .capsule-btn.btn-extract-trigger {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #0369a1;
+      font-weight: 600;
+    }
+    .capsule-btn.btn-extract-trigger:hover {
+      background: #0369a1;
+    }
+
+    /* 标题栏右侧系统控制与主题切换 */
+    .titlebar-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 100%;
+    }
+    .theme-toggle-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-right: 6px;
+      transition: all 0.15s;
+    }
+    .theme-toggle-btn:hover {
+      background: var(--win-hover);
+      color: var(--text-main);
+      border-color: var(--win-border);
+    }
+    .win-ctrl-btn {
+      width: 44px;
+      height: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .win-ctrl-btn:hover {
+      background: var(--win-hover);
+      color: var(--text-main);
+    }
+    .win-ctrl-btn.btn-close:hover {
+      background: #e81123;
+      color: #ffffff;
+    }
+    .ctrl-svg {
+      width: 10px;
+      height: 10px;
+      stroke-width: 1.2;
+      stroke: currentColor;
+      fill: none;
+    }
+
+    /* 2. 核心工作台主区 (左右分栏布局 62% : 38%，一屏无整体滚动) */
+    .workbench-layout {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 62% 38%;
+      height: calc(760px - 38px - 28px); /* 694px */
+      overflow: hidden;
+    }
+
+    /* =========================================================
+       左侧主区 (62%) —— 结构化信息核对台
+       ========================================================= */
+    .left-workbench {
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-right: 1px solid var(--win-border);
+      background: var(--win-surface);
+      overflow: hidden;
+    }
+
+    /* 左侧顶部导航条与快捷操作 */
+    .form-nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--win-border);
+      flex-shrink: 0;
+    }
+    .tab-pills {
+      display: flex;
+      gap: 4px;
+      background: var(--win-subtle);
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid var(--win-border);
+    }
+    .tab-pill {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .tab-pill.active {
+      background: var(--win-surface);
+      color: var(--text-main);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+    .form-tools-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .text-tool-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      padding: 3px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .text-tool-btn:hover {
+      color: var(--text-main);
+      background: var(--win-hover);
+      border-color: var(--win-border);
+    }
+
+    /* 结构化分组网格 (极简无框卡片，带悬停与细致内光) */
+    .form-sections-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .form-sections-wrap::-webkit-scrollbar {
+      width: 4px;
+    }
+    .form-sections-wrap::-webkit-scrollbar-thumb {
+      background: var(--win-border);
+      border-radius: 2px;
+    }
+
+    .form-group-block {
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 0.15s ease;
+    }
+    .form-group-block:hover {
+      border-color: var(--win-border-strong);
+    }
+    .group-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 2px;
+    }
+    .group-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      letter-spacing: -0.2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .group-hint {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: normal;
+    }
+
+    /* 紧凑字段行设计 (标签 88px | 输入框 1fr | 莫兰迪状态徽章 76px | 校验 56px) */
+    .dense-field-row {
+      display: grid;
+      grid-template-columns: 88px 1fr 76px 56px;
+      align-items: center;
+      gap: 6px;
+      background: var(--win-surface);
+      border: 1px solid var(--win-border);
+      border-radius: 4px;
+      padding: 2px 6px;
+      height: 27px;
+      transition: all 0.12s;
+    }
+    .dense-field-row:focus-within {
+      border-color: var(--win-border-focus);
+      box-shadow: 0 0 0 1px var(--win-border-focus);
+    }
+    .field-tag-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .field-core-input {
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 12px;
+      outline: none;
+      width: 100%;
+      user-select: text;
+    }
+    /* 等宽排版提升证件与号码核对的专业度 */
+    .field-core-input.mono-val {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      letter-spacing: 0.2px;
+    }
+
+    /* 莫兰迪低饱和度状态徽章 */
+    .mira-badge {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      text-align: center;
+      white-space: nowrap;
+      font-weight: 500;
+      display: inline-block;
+    }
+    .badge-ok {
+      background: var(--badge-blue-bg);
+      color: var(--badge-blue-text);
+      border: 1px solid var(--badge-blue-border);
+    }
+    .badge-manual {
+      background: var(--badge-amber-bg);
+      color: var(--badge-amber-text);
+      border: 1px solid var(--badge-amber-border);
+      font-weight: 600;
+    }
+    .badge-edited {
+      background: var(--win-hover);
+      color: var(--text-secondary);
+      border: 1px solid var(--win-border);
+    }
+    .badge-missing {
+      background: var(--badge-red-bg);
+      color: var(--badge-red-text);
+      border: 1px solid var(--badge-red-border);
+    }
+
+    .mira-fmt-badge {
+      font-size: 10.5px;
+      text-align: center;
+      white-space: nowrap;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+    }
+    .fmt-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+    }
+    .fmt-valid {
+      color: var(--badge-green-text);
+    }
+    .fmt-valid .fmt-dot {
+      background: #22c55e;
+    }
+    .fmt-invalid {
+      color: var(--badge-red-text);
+      font-weight: 600;
+    }
+    .fmt-invalid .fmt-dot {
+      background: #ef4444;
+    }
+    .fmt-none {
+      color: var(--text-subtle);
+    }
+
+    /* 左侧底部核验诊断条 */
+    .left-review-bar {
+      flex-shrink: 0;
+      padding: 6px 10px;
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+    }
+    .review-alert-text {
+      color: var(--badge-amber-text);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .stage-perf-text {
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+    }
+
+    /* =========================================================
+       右侧边栏 (38%) —— 印章与签名采集预览台 + 导出操作
+       ========================================================= */
+    .right-sidebar {
+      background: var(--win-sidebar);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    /* 印章控制栏 */
+    .seal-control-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .seal-source-segmented {
+      display: flex;
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      border-radius: 5px;
+      padding: 1.5px;
+      gap: 2px;
+    }
+    .segmented-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2.5px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .segmented-btn.active {
+      background: var(--win-surface);
+      color: var(--text-main);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    /* 独立滚动：印章缩略与候选卡片列表 */
+    .seal-cards-scroll-panel {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 2px;
+      min-height: 0;
+    }
+    .seal-cards-scroll-panel::-webkit-scrollbar {
+      width: 4px;
+    }
+    .seal-cards-scroll-panel::-webkit-scrollbar-thumb {
+      background: var(--win-border);
+      border-radius: 2px;
+    }
+
+    /* 专业软件感：棋盘格透明衬底印章卡片 */
+    .seal-specimen-card {
+      background: var(--win-surface);
+      border: 1px solid var(--win-border);
+      border-radius: 6px;
+      padding: 8px;
+      display: flex;
+      gap: 10px;
+      transition: all 0.15s ease;
+      position: relative;
+    }
+    .seal-specimen-card:hover {
+      border-color: var(--win-border-strong);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    }
+    .seal-specimen-card.selected-seal {
+      border-color: #38bdf8;
+      background: var(--win-surface);
+    }
+    
+    /* 棋盘格衬底容器 */
+    .specimen-thumb-stage {
+      width: 78px;
+      height: 60px;
+      border-radius: 4px;
+      border: 1px solid var(--win-border);
+      background-image: 
+        linear-gradient(45deg, var(--checker-2) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker-2) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker-2) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker-2) 75%);
+      background-size: 10px 10px;
+      background-position: 0 0, 0 5px, 5px -5px, -5px 0px;
+      background-color: var(--checker-1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .specimen-thumb-stage:hover::after {
+      content: "重设框选";
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      color: #ffffff;
+      font-size: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+    }
+    .specimen-svg {
+      max-width: 88%;
+      max-height: 88%;
+      object-fit: contain;
+    }
+
+    .specimen-details {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-width: 0;
+    }
+    .specimen-header-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .specimen-check-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .slot-order-tag {
+      font-size: 10px;
+      color: #0284c7;
+      background: var(--badge-blue-bg);
+      border: 1px solid var(--badge-blue-border);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .specimen-sub-meta {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      line-height: 1.4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .specimen-action-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+    }
+
+    .micro-btn {
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 1.5px 7px;
+      border-radius: 3px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-weight: 500;
+      transition: all 0.12s;
+    }
+    .micro-btn:hover {
+      background: var(--win-hover);
+      color: var(--text-main);
+      border-color: var(--win-border-strong);
+    }
+    .micro-btn-icon {
+      width: 22px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    /* 右侧底部操作台：模板选择 + 旗舰主导出按钮 (克制高级) */
+    .right-bottom-deck {
+      flex-shrink: 0;
+      background: var(--win-surface);
+      border: 1px solid var(--win-border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .template-choose-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .template-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .sleek-select {
+      height: 28px;
+      background: var(--win-subtle);
+      border: 1px solid var(--win-border);
+      border-radius: 4px;
+      padding: 0 24px 0 8px;
+      font-size: 11.5px;
+      color: var(--text-main);
+      outline: none;
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+    }
+    .sleek-select:focus {
+      border-color: var(--win-border-focus);
+    }
+
+    /* 旗舰主按钮：深炭黑底色 + 微内发光高光 */
+    .btn-flagship-export {
+      height: 34px;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 5px;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: var(--btn-primary-shadow);
+      transition: all 0.15s ease-in-out;
+      outline: none;
+    }
+    .btn-flagship-export:hover {
+      background: var(--btn-primary-hover);
+      transform: translateY(-0.5px);
+    }
+    .btn-flagship-export:active {
+      transform: translateY(0.5px);
+    }
+
+    /* 3. VS Code 风格极简底部状态栏 (28px) */
+    .win-bottom-bar {
+      height: 28px;
+      background: var(--win-surface);
+      border-top: 1px solid var(--win-border);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .status-chip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.2);
+    }
+    .status-divider {
+      color: var(--win-border-strong);
+    }
+    .status-link {
+      color: var(--text-muted);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .status-link:hover {
+      color: var(--text-main);
+      text-decoration: underline;
+    }
+
+    /* =========================================================
+       模态对话框 (原图框选、多页选页、大图预览)
+       ========================================================= */
+    .modal-backdrop {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(3px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-dialog {
+      background: var(--win-surface);
+      border: 1px solid var(--win-border);
+      border-radius: 8px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: modalScale 0.12s ease-out;
+    }
+    @keyframes modalScale {
+      from { transform: scale(0.98); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .modal-header {
+      height: 36px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--win-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+      background: var(--win-subtle);
+    }
+    .modal-body {
+      padding: 12px;
+      display: flex;
+      gap: 12px;
+      flex: 1;
+      overflow: hidden;
+    }
+    .modal-footer {
+      height: 42px;
+      padding: 0 12px;
+      border-top: 1px solid var(--win-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--win-subtle);
+    }
+
+    /* 框选画布 */
+    .crop-stage-wrap {
+      flex: 1;
+      height: 440px;
+      background: #e2e8f0;
+      border: 1px solid var(--win-border);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+    #cropCanvas {
+      background: #ffffff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+    }
+    .crop-sidebar-box {
+      width: 190px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* 内嵌常用纯净 SVG 图标 */
+    .icon {
+      width: 13px;
+      height: 13px;
+      stroke-width: 2;
+      stroke: currentColor;
+      fill: none;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================
+       桌面工作台主窗口 (1220 x 760 独立无整体滚动视口)
+       ========================================================= -->
+  <div class="win-window" id="appWindow">
+    
+    <!-- 1. 顶部云母材质标题栏 (38px) -->
+    <header class="win-titlebar">
+      <!-- 左侧：品牌与版本 -->
+      <div class="titlebar-left">
+        <div class="app-brand-icon">E</div>
+        <span class="app-brand-name">Effi 证书业务申请核对台</span>
+        <span class="app-sub-pill">v3.0 旗舰版</span>
+      </div>
+
+      <!-- 中间：当前文件胶囊切换器与提取入口 -->
+      <div class="titlebar-center">
+        <div class="file-capsule">
+          <div class="capsule-file-name" id="displayFileName">
+            <svg class="icon" style="color:#ef4444;" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+            <span id="fileNameSpan">20261118_客户申请材料_天启科技.pdf</span>
+          </div>
+          <span class="capsule-meta" id="fileMetaSpan">3 页 · 目标申请表定位成功</span>
+          
+          <button class="capsule-btn" onclick="triggerFileSelect()">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+            打开文件
+          </button>
+          <button class="capsule-btn btn-extract-trigger" id="btnRunExtract" onclick="runExtractionDemo()">
+            <svg class="icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            <span id="btnRunExtractText">开始提取</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 右侧：主题切换与窗口控制 -->
+      <div class="titlebar-right">
+        <button class="theme-toggle-btn" title="切换深色/亮色外观" onclick="toggleTheme()">
+          <span id="themeIcon">🌙</span>
+        </button>
+        <button class="win-ctrl-btn" title="最小化" onclick="alert('桌面动作：最小化')">
+          <svg class="ctrl-svg" viewBox="0 0 10 1"><line x1="0" y1="0.5" x2="10" y2="0.5"></line></svg>
+        </button>
+        <button class="win-ctrl-btn" title="最大化" onclick="alert('桌面动作：最大化')">
+          <svg class="ctrl-svg" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9"></rect></svg>
+        </button>
+        <button class="win-ctrl-btn btn-close" title="退出程序" onclick="alert('桌面动作：关闭程序')">
+          <svg class="ctrl-svg" viewBox="0 0 10 10"><line x1="1" y1="1" x2="9" y2="9"></line><line x1="9" y1="1" x2="1" y2="9"></line></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. 核心工作台主区 (左右分栏 62% : 38%，一屏无长滚动) -->
+    <main class="workbench-layout">
+      
+      <!-- ================= 左侧主区 (62%) 结构化信息核对台 ================= -->
+      <section class="left-workbench">
+        <!-- 顶部导航条 -->
+        <div class="form-nav-bar">
+          <div class="tab-pills">
+            <button class="tab-pill active" onclick="switchFieldCategory('all')">全部待核对 (10)</button>
+            <button class="tab-pill" onclick="switchFieldCategory('company')">单位基础</button>
+            <button class="tab-pill" onclick="switchFieldCategory('legal')">法人代表</button>
+            <button class="tab-pill" onclick="switchFieldCategory('agent')">经办人</button>
+          </div>
+          <div class="form-tools-right">
+            <button class="text-tool-btn" onclick="copyExtractedValues()">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              复制全部提取值
+            </button>
+            <button class="text-tool-btn" onclick="markAllConfirmed()">
+              <svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              一键标记全部已核验
+            </button>
+          </div>
+        </div>
+
+        <!-- 字段分组网格容器 (支持细致滚动) -->
+        <div class="form-sections-wrap" id="formSectionsWrap">
+          
+          <!-- 分组 1：单位基本信息 -->
+          <div class="form-group-block" id="blockCompany">
+            <div class="group-header-row">
+              <span class="group-title">
+                <svg class="icon" style="color:var(--text-muted);" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
+                单位基本信息
+              </span>
+              <span class="group-hint">核验营业执照及统一代码规范</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">单位名称</span>
+              <input class="field-core-input" id="field_company_name" value="深圳天启未来科技有限公司" oninput="onFieldInput(this, 'company_name')">
+              <span class="mira-badge badge-ok" id="badge_company_name">已识别待核</span>
+              <span class="mira-fmt-badge fmt-none" id="fmt_company_name">-</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">统一信用代码</span>
+              <input class="field-core-input mono-val" id="field_credit_code" value="91440300MA5FB1234X" maxlength="18" oninput="onFieldInput(this, 'credit_code')">
+              <span class="mira-badge badge-ok" id="badge_credit_code">已识别待核</span>
+              <span class="mira-fmt-badge fmt-valid" id="fmt_credit_code"><span class="fmt-dot"></span>通过</span>
+            </div>
+
+            <div class="dense-field-row" id="row_company_address">
+              <span class="field-tag-label">单位法定地址</span>
+              <input class="field-core-input" id="field_company_address" value="深圳市南山区高新南一道科技大厦 1801 室" oninput="onFieldInput(this, 'company_address')">
+              <span class="mira-badge badge-manual" id="badge_company_address">人工填写</span>
+              <span class="mira-fmt-badge fmt-none" id="fmt_company_address">-</span>
+            </div>
+          </div>
+
+          <!-- 分组 2：法定代表人信息 -->
+          <div class="form-group-block" id="blockLegal">
+            <div class="group-header-row">
+              <span class="group-title">
+                <svg class="icon" style="color:var(--text-muted);" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                法定代表人信息
+              </span>
+              <span class="group-hint">身份证号码依法规建议人工核验</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">姓名</span>
+              <input class="field-core-input" id="field_legal_name" value="张明远" oninput="onFieldInput(this, 'legal_name')">
+              <span class="mira-badge badge-ok" id="badge_legal_name">已识别待核</span>
+              <span class="mira-fmt-badge fmt-none" id="fmt_legal_name">-</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">身份证号码</span>
+              <input class="field-core-input mono-val" id="field_legal_id" value="440301198506123456" maxlength="18" oninput="onFieldInput(this, 'legal_id')">
+              <span class="mira-badge badge-manual" id="badge_legal_id">人工填写</span>
+              <span class="mira-fmt-badge fmt-valid" id="fmt_legal_id"><span class="fmt-dot"></span>通过</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">实名手机号</span>
+              <input class="field-core-input mono-val" id="field_personal_mobile" value="13800138000" maxlength="11" oninput="onFieldInput(this, 'personal_mobile')">
+              <span class="mira-badge badge-ok" id="badge_personal_mobile">已识别待核</span>
+              <span class="mira-fmt-badge fmt-valid" id="fmt_personal_mobile"><span class="fmt-dot"></span>通过</span>
+            </div>
+          </div>
+
+          <!-- 分组 3：经办人信息 -->
+          <div class="form-group-block" id="blockAgent">
+            <div class="group-header-row">
+              <span class="group-title">
+                <svg class="icon" style="color:var(--text-muted);" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><polyline points="17 11 19 13 23 9"></polyline></svg>
+                经办人信息
+              </span>
+              <span class="group-hint">接收证书授权码与经办回执</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">经办人姓名</span>
+              <input class="field-core-input" id="field_agent_name" value="李华" oninput="onFieldInput(this, 'agent_name')">
+              <span class="mira-badge badge-ok" id="badge_agent_name">已识别待核</span>
+              <span class="mira-fmt-badge fmt-none" id="fmt_agent_name">-</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">身份证号码</span>
+              <input class="field-core-input mono-val" id="field_agent_id" value="440301199208204567" maxlength="18" oninput="onFieldInput(this, 'agent_id')">
+              <span class="mira-badge badge-manual" id="badge_agent_id">人工填写</span>
+              <span class="mira-fmt-badge fmt-valid" id="fmt_agent_id"><span class="fmt-dot"></span>通过</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">经办人手机</span>
+              <input class="field-core-input mono-val" id="field_agent_mobile" value="13912345678" maxlength="11" oninput="onFieldInput(this, 'agent_mobile')">
+              <span class="mira-badge badge-ok" id="badge_agent_mobile">已识别待核</span>
+              <span class="mira-fmt-badge fmt-valid" id="fmt_agent_mobile"><span class="fmt-dot"></span>通过</span>
+            </div>
+
+            <div class="dense-field-row">
+              <span class="field-tag-label">经办人邮箱</span>
+              <input class="field-core-input mono-val" id="field_agent_email" value="lihua@tianqi-tech.cn" oninput="onFieldInput(this, 'agent_email')">
+              <span class="mira-badge badge-ok" id="badge_agent_email">已识别待核</span>
+              <span class="mira-fmt-badge fmt-none" id="fmt_agent_email">-</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 左侧底部核验汇总 -->
+        <div class="left-review-bar">
+          <div class="review-alert-text">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+            <span id="reviewSummarySpan">需人工核实录入：法定代表人身份证号码、经办人身份证号码</span>
+          </div>
+          <div class="stage-perf-text">
+            整页OCR: 0.82s · 匹配: 0.012s
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 右侧边栏 (38%) 印章采集预览台 + 导出 ================= -->
+      <aside class="right-sidebar">
+        
+        <!-- 印章来源切换栏 -->
+        <div class="seal-control-bar">
+          <div class="seal-source-segmented">
+            <button class="segmented-btn active" id="btnSourcePdf" onclick="switchSealSource('pdf')">当前 PDF</button>
+            <button class="segmented-btn" id="btnSourceOther" onclick="switchSealSource('other')">外部文件</button>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted);">
+              <span>指定页</span>
+              <input type="number" id="sealManualPageInput" value="2" min="1" max="3" style="width: 32px; height: 20px; font-size: 11px; text-align: center; border: 1px solid var(--win-border); border-radius: 3px; background: var(--win-surface); color: var(--text-main); outline: none;">
+              <button class="micro-btn" onclick="openCropFromPageInput()">查看</button>
+            </div>
+            <button class="micro-btn" onclick="triggerSealExtract()">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path><polyline points="17 21 17 13 7 13 7 21"></polyline></svg>
+              提取
+            </button>
+          </div>
+
+          <span style="font-size: 11px; color: var(--text-muted);">
+            已选 <strong style="color:var(--text-main);" id="sealSelectedCount">2</strong>/3 格
+          </span>
+        </div>
+
+        <!-- 印章候选卡片列表 (独立局部滚动) -->
+        <div class="seal-cards-scroll-panel" id="sealScrollContainer">
+          
+          <!-- 候选 1：单位公章 -->
+          <div class="seal-specimen-card selected-seal" id="sealItem0">
+            <!-- 棋盘格衬底缩略图 -->
+            <div class="specimen-thumb-stage" onclick="openCropModal(0)" title="点击重新框选裁剪">
+              <svg viewBox="0 0 100 100" class="specimen-svg" style="color:#dc2626;">
+                <circle cx="50" cy="50" r="42" stroke="currentColor" stroke-width="3" fill="none"/>
+                <polygon points="50,22 58,40 78,40 62,52 68,72 50,60 32,72 38,52 22,40 42,40" fill="currentColor"/>
+                <text x="50" y="80" font-size="10" text-anchor="middle" fill="currentColor" font-weight="bold">天启科技有限公司</text>
+              </svg>
+            </div>
+            
+            <div class="specimen-details">
+              <div class="specimen-header-line">
+                <label class="specimen-check-title">
+                  <input type="checkbox" checked onchange="onSealToggle(0, this.checked)">
+                  <span>单位公章</span>
+                </label>
+                <span class="slot-order-tag" id="slotOrder0">填入第 1 格</span>
+              </div>
+              <div class="specimen-sub-meta">PDF 第 1 页人工裁剪 · 真实像素 (340×340)</div>
+              <div class="specimen-action-row">
+                <button class="micro-btn" onclick="previewBigSpecimen(0)">大图核对</button>
+                <button class="micro-btn" onclick="openCropModal(0)">重新框选</button>
+                <button class="micro-btn micro-btn-icon" onclick="moveSealOrder(0, -1)" title="上移" disabled>↑</button>
+                <button class="micro-btn micro-btn-icon" onclick="moveSealOrder(0, 1)" title="下移">↓</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 候选 2：法人私章 -->
+          <div class="seal-specimen-card selected-seal" id="sealItem1">
+            <div class="specimen-thumb-stage" onclick="openCropModal(1)" title="点击重新框选裁剪">
+              <svg viewBox="0 0 100 50" class="specimen-svg" style="color:#dc2626;">
+                <rect x="5" y="5" width="90" height="40" rx="4" stroke="currentColor" stroke-width="2" fill="none"/>
+                <text x="50" y="32" font-size="18" text-anchor="middle" fill="currentColor" font-weight="bold" font-family="KaiTi, serif">张明远印</text>
+              </svg>
+            </div>
+
+            <div class="specimen-details">
+              <div class="specimen-header-line">
+                <label class="specimen-check-title">
+                  <input type="checkbox" checked onchange="onSealToggle(1, this.checked)">
+                  <span>法定代表人签名章</span>
+                </label>
+                <span class="slot-order-tag" id="slotOrder1">填入第 2 格</span>
+              </div>
+              <div class="specimen-sub-meta">PDF 第 1 页人工裁剪 · 私章手迹</div>
+              <div class="specimen-action-row">
+                <button class="micro-btn" onclick="previewBigSpecimen(1)">大图核对</button>
+                <button class="micro-btn" onclick="openCropModal(1)">重新框选</button>
+                <button class="micro-btn micro-btn-icon" onclick="moveSealOrder(1, -1)" title="上移">↑</button>
+                <button class="micro-btn micro-btn-icon" onclick="moveSealOrder(1, 1)" title="下移">↓</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 候选 3：待框选整页 -->
+          <div class="seal-specimen-card" id="sealItem2">
+            <div class="specimen-thumb-stage" onclick="openCropModal(2)" title="点击进入框选">
+              <svg viewBox="0 0 24 24" class="icon" style="color:var(--text-subtle); width:24px; height:24px;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+            </div>
+
+            <div class="specimen-details">
+              <div class="specimen-header-line">
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-muted);">PDF 第 2 页 (整页待框选)</span>
+                <span style="font-size: 10px; color: var(--text-muted);">需裁切</span>
+              </div>
+              <div class="specimen-sub-meta">文字层检出公章标签，未裁剪整页禁止直接填入 Word</div>
+              <div class="specimen-action-row">
+                <button class="micro-btn" onclick="openCropModal(2)">进入原图框选</button>
+                <button class="micro-btn micro-btn-icon" onclick="moveSealOrder(2, -1)" title="上移">↑</button>
+                <button class="micro-btn micro-btn-icon" onclick="moveSealOrder(2, 1)" title="下移" disabled>↓</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 右侧底部主导出控制台 -->
+        <div class="right-bottom-deck">
+          <div class="template-choose-row">
+            <div class="template-label-row">
+              <span>Word 导出模板</span>
+              <span style="color: var(--badge-green-text); font-weight: normal;">✓ 校验就绪</span>
+            </div>
+            <select class="sleek-select" id="templateSelect" onchange="onTemplateChange(this.value)">
+              <option value="机构证章申请表.docx">机构证章申请表.docx (内置标准模板)</option>
+              <option value="个人证书及电子印章申请表.docx">个人证书及电子印章申请表.docx (内置标准模板)</option>
+            </select>
+          </div>
+
+          <!-- 旗舰主操作按钮 -->
+          <button class="btn-flagship-export" onclick="executeWordExport()">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+            <span>导出已填写 Word 申请表</span>
+          </button>
+        </div>
+
+      </aside>
+
+    </main>
+
+    <!-- 3. VS Code 风格极简状态栏 (28px) -->
+    <footer class="win-bottom-bar">
+      <div class="status-group">
+        <div class="status-chip">
+          <span class="pulse-dot"></span>
+          <span>PaddleOCR PP-OCRv5 本地串行推理</span>
+        </div>
+        <span class="status-divider">|</span>
+        <span>文件提取耗时 1.38s</span>
+        <span class="status-divider">|</span>
+        <span id="statusFieldSummary">已核验 8 / 10 项数据字段</span>
+      </div>
+
+      <div class="status-group">
+        <span>脱敏策略：已拦截证件号外泄</span>
+        <span class="status-divider">|</span>
+        <a class="status-link" onclick="alert('本地脱敏诊断日志：\n路径: %LOCALAPPDATA%/Effi/logs\n\n• 模型预热: 0.002s\n• PDF打开与定位: 0.123s\n• 整页OCR: 0.820s\n• 字段匹配: 0.012s')">诊断报告</a>
+        <span class="status-divider">|</span>
+        <span>Windows 11 x64</span>
+      </div>
+    </footer>
+
+    <!-- =========================================================
+         内置模态框 1：原图高精度框选器
+         ========================================================= -->
+    <div class="modal-backdrop" id="modalCrop">
+      <div class="modal-dialog" style="width: 880px; height: 560px;">
+        <div class="modal-header">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><path d="M7 3v18"></path><path d="M17 3v18"></path><path d="M3 7h18"></path><path d="M3 17h18"></path></svg>
+            <span>原图框选：拖拽鼠标划定印章，保留完整外边框与白边</span>
+          </div>
+          <button class="micro-btn micro-btn-icon" onclick="closeCropModal()">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="crop-stage-wrap" id="cropStage" onmousedown="handleCropDown(event)" onmousemove="handleCropMove(event)" onmouseup="handleCropUp(event)">
+            <canvas id="cropCanvas" width="620" height="420"></canvas>
+          </div>
+
+          <div class="crop-sidebar-box">
+            <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary);">实时裁剪缩略</span>
+            <div style="height: 140px; border: 1px solid var(--win-border); border-radius: 4px; display: flex; align-items: center; justify-content: center; background: var(--win-subtle);">
+              <canvas id="cropPreviewCanvas" width="130" height="130" style="max-width: 90%; max-height: 90%; border: 1px dashed var(--win-border-strong);"></canvas>
+            </div>
+            <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); text-align: center;" id="cropDimLabel">
+              280 × 280 像素
+            </div>
+
+            <div style="background: var(--win-subtle); border: 1px solid var(--win-border); border-radius: 4px; padding: 8px; font-size: 10.5px; color: var(--text-muted); line-height: 1.5; margin-top: auto;">
+              • <strong>鼠标左键</strong>：拖动选择裁切范围<br>
+              • <strong>空格 + 拖动</strong>：平移大图画布<br>
+              • 裁剪图等比例填入 Word，不作任何有损去白底或人工锐化。
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <div style="display: flex; gap: 6px;">
+            <button class="micro-btn" onclick="resetCropBox(1)">1:1 像素</button>
+            <button class="micro-btn" onclick="resetCropBox(0)">适应画布</button>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button class="micro-btn" onclick="closeCropModal()">取消</button>
+            <button class="micro-btn" onclick="commitCrop(true)">另存为新候选</button>
+            <button class="btn-flagship-export" style="height: 26px; padding: 0 12px; font-size: 11.5px;" onclick="commitCrop(false)">保存并替换</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 内置模态框 2：大图核对预览 -->
+    <div class="modal-backdrop" id="modalPreview">
+      <div class="modal-dialog" style="width: 440px; height: 380px;">
+        <div class="modal-header">
+          <span id="previewBigTitle">印章大图核对</span>
+          <button class="micro-btn micro-btn-icon" onclick="closePreviewBig()">✕</button>
+        </div>
+        <div class="modal-body" style="justify-content: center; align-items: center; background: var(--win-subtle);">
+          <div id="previewBigStage" style="text-align: center;"></div>
+        </div>
+        <div class="modal-footer" style="justify-content: flex-end;">
+          <button class="btn-flagship-export" style="height: 26px; padding: 0 14px; font-size: 11px;" onclick="closePreviewBig()">核对无误</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =========================================================
+       原生 JS 逻辑与模拟交互
+       ========================================================= -->
+  <script>
+    // 印章候选数据源
+    let sealEntries = [
+      { id: 0, checked: true, slot: 1, title: "单位公章", meta: "PDF 第 1 页人工裁剪 · 真实像素 (340×340)" },
+      { id: 1, checked: true, slot: 2, title: "法定代表人签名章", meta: "PDF 第 1 页人工裁剪 · 私章手迹" },
+      { id: 2, checked: false, slot: null, title: "PDF 第 2 页待框选", meta: "文字层检出公章标签，未裁剪整页" }
+    ];
+
+    let cropRect = { x: 175, y: 105, w: 210, h: 210 };
+    let cropDragging = false;
+    let dragStartX = 0, dragStartY = 0;
+
+    window.addEventListener("DOMContentLoaded", () => {
+      drawCropCanvas();
+      updateSealCounters();
+    });
+
+    // 主题切换 (亮色云母 / 深色暗夜)
+    function toggleTheme() {
+      const win = document.getElementById("appWindow");
+      const icon = document.getElementById("themeIcon");
+      win.classList.toggle("dark-theme");
+      if (win.classList.contains("dark-theme")) {
+        icon.textContent = "☀️";
+      } else {
+        icon.textContent = "🌙";
+      }
+      drawCropCanvas();
+    }
+
+    // 模拟文件选择
+    function triggerFileSelect() {
+      const files = [
+        "20261118_客户申请材料_天启科技.pdf",
+        "20261118_个人证书申请_张明远.pdf",
+        "企业证章资料_高新投资集团.png"
+      ];
+      const selected = files[Math.floor(Math.random() * files.length)];
+      document.getElementById("fileNameSpan").textContent = selected;
+      document.getElementById("fileMetaSpan").textContent = "文件已载入，就绪";
+    }
+
+    // 模拟提取按钮
+    function runExtractionDemo() {
+      const btn = document.getElementById("btnRunExtract");
+      const txt = document.getElementById("btnRunExtractText");
+      btn.disabled = true;
+      txt.textContent = "正在提取...";
+      document.getElementById("fileMetaSpan").textContent = "正在调用 PaddleOCR 本地模型分析...";
+
+      setTimeout(() => {
+        btn.disabled = false;
+        txt.textContent = "开始提取";
+        document.getElementById("fileMetaSpan").textContent = "已定位申请表第 1 页 · 耗时 1.38s";
+        alert("本地 OCR 推理完成！已提取 7 项结构化字段，请核对。");
+      }, 700);
+    }
+
+    // 字段核验与格式即时反馈
+    function onFieldInput(elem, key) {
+      const val = elem.value.trim();
+      const badge = document.getElementById("badge_" + key);
+      const fmt = document.getElementById("fmt_" + key);
+
+      if (badge) {
+        if (!val) {
+          badge.textContent = "未识别需补";
+          badge.className = "mira-badge badge-missing";
+        } else if (key === "legal_id" || key === "agent_id" || key === "company_address") {
+          badge.textContent = "人工填写";
+          badge.className = "mira-badge badge-manual";
+        } else {
+          badge.textContent = "人工修改";
+          badge.className = "mira-badge badge-edited";
+        }
+      }
+
+      if (fmt) {
+        if (key === "credit_code") {
+          const pass = /^[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}$/.test(val);
+          fmt.innerHTML = pass ? `<span class="fmt-dot"></span>通过` : `<span class="fmt-dot"></span>格式错`;
+          fmt.className = "mira-fmt-badge " + (pass ? "fmt-valid" : "fmt-invalid");
+        } else if (key === "personal_mobile" || key === "agent_mobile") {
+          const pass = /^1[3-9]\d{9}$/.test(val);
+          fmt.innerHTML = pass ? `<span class="fmt-dot"></span>通过` : `<span class="fmt-dot"></span>格式错`;
+          fmt.className = "mira-fmt-badge " + (pass ? "fmt-valid" : "fmt-invalid");
+        } else if (key === "legal_id" || key === "agent_id") {
+          const pass = /^\d{17}[\dXx]$/.test(val);
+          fmt.innerHTML = pass ? `<span class="fmt-dot"></span>通过` : `<span class="fmt-dot"></span>格式错`;
+          fmt.className = "mira-fmt-badge " + (pass ? "fmt-valid" : "fmt-invalid");
+        }
+      }
+    }
+
+    // 模板切换响应 (个人模板自动忽略地址)
+    function onTemplateChange(tplName) {
+      const isPersonal = tplName.includes("个人");
+      const addrRow = document.getElementById("row_company_address");
+      const addrInput = document.getElementById("field_company_address");
+      const addrBadge = document.getElementById("badge_company_address");
+      if (isPersonal) {
+        addrRow.style.opacity = "0.35";
+        addrInput.disabled = true;
+        addrBadge.textContent = "个人表不填";
+        addrBadge.className = "mira-badge badge-edited";
+      } else {
+        addrRow.style.opacity = "1";
+        addrInput.disabled = false;
+        onFieldInput(addrInput, "company_address");
+      }
+    }
+
+    // 旗舰导出 Word
+    function executeWordExport() {
+      const selected = sealEntries.filter(s => s.checked).length;
+      if (selected > 3) {
+        alert("印章数量超限！Word 模板仅设 3 个采集格。");
+        return;
+      }
+      const tpl = document.getElementById("templateSelect").value;
+      const ok = confirm(
+        `【Word 申请表导出确认】\n\n` +
+        `• 选用模板：${tpl}\n` +
+        `• 已选印章：${selected} 张（按勾选顺序填入三格）\n` +
+        `• 安全校验：文件名脱敏安全规则已生效。\n\n` +
+        `是否立即保存到 outputs/ 目录？`
+      );
+      if (ok) {
+        alert("导出成功！已保存至 outputs/" + tpl.replace(".docx", "_已填写.docx"));
+      }
+    }
+
+    // 印章来源选择
+    function switchSealSource(src) {
+      const b1 = document.getElementById("btnSourcePdf");
+      const b2 = document.getElementById("btnSourceOther");
+      if (src === 'pdf') {
+        b1.classList.add("active");
+        b2.classList.remove("active");
+      } else {
+        b1.classList.remove("active");
+        b2.classList.add("active");
+        alert("已切换来源至“外部文件”，可载入其他本地 PDF、DOCX 或图片继续追加。");
+      }
+    }
+
+    function triggerSealExtract() {
+      alert("正在高清重渲染印章页并提取候选...");
+    }
+
+    function openCropFromPageInput() {
+      const p = document.getElementById("sealManualPageInput").value;
+      alert(`已载入第 ${p} 页，正在打开高分辨率框选器...`);
+      openCropModal(2);
+    }
+
+    // 印章勾选与最多三张限制
+    function onSealToggle(idx, checked) {
+      const count = sealEntries.filter(s => s.checked).length;
+      if (checked && count >= 3) {
+        alert("最多只能选择 3 张印章！请取消已选印章后再选择新项。");
+        event.target.checked = false;
+        return;
+      }
+      sealEntries[idx].checked = checked;
+      refreshSealSlots();
+      updateSealCounters();
+    }
+
+    function refreshSealSlots() {
+      let slot = 1;
+      sealEntries.forEach((s, idx) => {
+        const item = document.getElementById("sealItem" + idx);
+        const orderTag = document.getElementById("slotOrder" + idx);
+        if (s.checked) {
+          s.slot = slot;
+          if (item) item.classList.add("selected-seal");
+          if (orderTag) {
+            orderTag.style.display = "inline";
+            orderTag.textContent = `填入第 ${slot} 格`;
+          }
+          slot++;
+        } else {
+          s.slot = null;
+          if (item) item.classList.remove("selected-seal");
+          if (orderTag) orderTag.style.display = "none";
+        }
+      });
+    }
+
+    function updateSealCounters() {
+      const count = sealEntries.filter(s => s.checked).length;
+      document.getElementById("sealSelectedCount").textContent = count;
+    }
+
+    function moveSealOrder(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= sealEntries.length) return;
+      const tmp = sealEntries[idx];
+      sealEntries[idx] = sealEntries[target];
+      sealEntries[target] = tmp;
+      refreshSealSlots();
+      alert("印章顺序已交换，导出时将严格按照新顺序填入三格。");
+    }
+
+    // 模态弹窗
+    function openCropModal(idx) {
+      document.getElementById("modalCrop").classList.add("open");
+      drawCropCanvas();
+    }
+    function closeCropModal() {
+      document.getElementById("modalCrop").classList.remove("open");
+    }
+    function commitCrop(asNew) {
+      if (asNew) {
+        alert("已作为新印章追加到列表中！");
+      } else {
+        alert("裁剪已保存，已替换当前原图！");
+      }
+      closeCropModal();
+    }
+
+    function previewBigSpecimen(idx) {
+      const modal = document.getElementById("modalPreview");
+      const stage = document.getElementById("previewBigStage");
+      stage.innerHTML = `
+        <svg viewBox="0 0 100 100" style="width: 200px; height: 200px; color:#dc2626;">
+          <circle cx="50" cy="50" r="42" stroke="currentColor" stroke-width="3" fill="none"/>
+          <polygon points="50,22 58,40 78,40 62,52 68,72 50,60 32,72 38,52 22,40 42,40" fill="currentColor"/>
+          <text x="50" y="80" font-size="10" text-anchor="middle" fill="currentColor" font-weight="bold">天启科技有限公司</text>
+        </svg>
+        <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 8px;">
+          原始分辨率: 340 × 340 · 等比例无损居中填充
+        </div>
+      `;
+      modal.classList.add("open");
+    }
+    function closePreviewBig() {
+      document.getElementById("modalPreview").classList.remove("open");
+    }
+
+    // 快捷工具栏动作
+    function copyExtractedValues() {
+      const txt = `单位名称: 深圳天启未来科技有限公司\n统一代码: 91440300MA5FB1234X\n法定代表: 张明远\n经办人: 李华\n手机: 13912345678`;
+      navigator.clipboard?.writeText(txt);
+      alert("全部已提取数据已复制到剪贴板！");
+    }
+
+    function markAllConfirmed() {
+      document.querySelectorAll(".mira-badge").forEach(b => {
+        b.textContent = "已核验";
+        b.className = "mira-badge badge-ok";
+      });
+      document.getElementById("reviewSummarySpan").textContent = "全部 10 项数据字段已核对完成，可安全导出";
+    }
+
+    function switchFieldCategory(cat) {
+      document.querySelectorAll(".tab-pill").forEach(p => p.classList.remove("active"));
+      event.target.classList.add("active");
+      const bCompany = document.getElementById("blockCompany");
+      const bLegal = document.getElementById("blockLegal");
+      const bAgent = document.getElementById("blockAgent");
+      if (cat === 'all') {
+        bCompany.style.display = "flex";
+        bLegal.style.display = "flex";
+        bAgent.style.display = "flex";
+      } else if (cat === 'company') {
+        bCompany.style.display = "flex";
+        bLegal.style.display = "none";
+        bAgent.style.display = "none";
+      } else if (cat === 'legal') {
+        bCompany.style.display = "none";
+        bLegal.style.display = "flex";
+        bAgent.style.display = "none";
+      } else if (cat === 'agent') {
+        bCompany.style.display = "none";
+        bLegal.style.display = "none";
+        bAgent.style.display = "flex";
+      }
+    }
+
+    // Canvas 框选绘制
+    function drawCropCanvas() {
+      const canvas = document.getElementById("cropCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "12px 'Microsoft YaHei UI', sans-serif";
+      ctx.fillText("数字证书业务申请表 (第一页 高清 300 DPI 渲染原图)", 24, 36);
+
+      ctx.fillStyle = "#e2e8f0";
+      for (let i = 0; i < 7; i++) {
+        ctx.fillRect(24, 60 + i * 22, 360, 6);
+      }
+
+      // 印章图形
+      ctx.save();
+      ctx.translate(260, 200);
+      ctx.strokeStyle = "#dc2626";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 60, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "#dc2626";
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        ctx.lineTo(Math.cos((18 + i * 72) * Math.PI / 180) * 16, -Math.sin((18 + i * 72) * Math.PI / 180) * 16);
+        ctx.lineTo(Math.cos((54 + i * 72) * Math.PI / 180) * 6, -Math.sin((54 + i * 72) * Math.PI / 180) * 6);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = "bold 11.5px 'Microsoft YaHei UI'";
+      ctx.textAlign = "center";
+      ctx.fillText("深圳天启科技有限公司", 0, 40);
+      ctx.restore();
+
+      // 半透明遮罩
+      ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+      ctx.fillRect(0, 0, canvas.width, cropRect.y);
+      ctx.fillRect(0, cropRect.y + cropRect.h, canvas.width, canvas.height - (cropRect.y + cropRect.h));
+      ctx.fillRect(0, cropRect.y, cropRect.x, cropRect.h);
+      ctx.fillRect(cropRect.x + cropRect.w, cropRect.y, canvas.width - (cropRect.x + cropRect.w), cropRect.h);
+
+      // 选框与四角手柄
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
+      ctx.setLineDash([]);
+
+      const corners = [
+        [cropRect.x, cropRect.y],
+        [cropRect.x + cropRect.w, cropRect.y],
+        [cropRect.x, cropRect.y + cropRect.h],
+        [cropRect.x + cropRect.w, cropRect.y + cropRect.h]
+      ];
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 2;
+      corners.forEach(([cx, cy]) => {
+        ctx.fillRect(cx - 3, cy - 3, 6, 6);
+        ctx.strokeRect(cx - 3, cy - 3, 6, 6);
+      });
+
+      updateCropPreviewCanvas();
+    }
+
+    function handleCropDown(e) {
+      const r = document.getElementById("cropCanvas").getBoundingClientRect();
+      dragStartX = e.clientX - r.left;
+      dragStartY = e.clientY - r.top;
+      cropDragging = true;
+    }
+    function handleCropMove(e) {
+      if (!cropDragging) return;
+      const r = document.getElementById("cropCanvas").getBoundingClientRect();
+      const curX = e.clientX - r.left;
+      const curY = e.clientY - r.top;
+      cropRect.x = Math.min(dragStartX, curX);
+      cropRect.y = Math.min(dragStartY, curY);
+      cropRect.w = Math.max(20, Math.abs(curX - dragStartX));
+      cropRect.h = Math.max(20, Math.abs(curY - dragStartY));
+      drawCropCanvas();
+    }
+    function handleCropUp() {
+      cropDragging = false;
+    }
+
+    function updateCropPreviewCanvas() {
+      const p = document.getElementById("cropPreviewCanvas");
+      if (!p) return;
+      const pCtx = p.getContext("2d");
+      const m = document.getElementById("cropCanvas");
+      pCtx.clearRect(0, 0, p.width, p.height);
+      pCtx.drawImage(m, cropRect.x, cropRect.y, cropRect.w, cropRect.h, 0, 0, p.width, p.height);
+      document.getElementById("cropDimLabel").textContent =
+        `${Math.round(cropRect.w * 1.5)} × ${Math.round(cropRect.h * 1.5)} 像素`;
+    }
+
+    function resetCropBox(mode) {
+      if (mode === 1) {
+        cropRect = { x: 180, y: 120, w: 160, h: 160 };
+      } else {
+        cropRect = { x: 20, y: 20, w: 580, h: 380 };
+      }
+      drawCropCanvas();
+    }
+  </script>
+</body>
+</html>

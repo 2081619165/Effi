@@ -58,6 +58,17 @@ py -3.10 -m venv .venv
 
 模型目录属于本地资源，由维护者从已核验来源提供。克隆仓库后须检查资源是否完整，不能假定 Git 已包含模型，也不要在处理客户资料时临时下载模型。
 
+## Effi 2.0 Web 提取与核对
+
+在 Windows 开发机确认已安装 Microsoft Edge WebView2 Evergreen Runtime，然后在仓库根目录运行。pywebview 仅列在验证入口的独立依赖清单中。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r desktop_web/requirements.txt
+.\.venv\Scripts\python.exe -m desktop_web
+```
+
+从原生对话框选择 PDF 或图片，点击“开始提取”调用同一套本地 OCR 模型。遇到无法唯一定位的 PDF，可在页面内输入目标页或取消。提取结束后可编辑字段并切换模板。印章区支持当前 PDF、其他 PDF、DOCX 或独立图片，框选后可按列表顺序勾选最多三张。点击“生成 Word 申请表”，在原生保存对话框中选择位置。
+
 ## 生成与交付
 
 ```powershell

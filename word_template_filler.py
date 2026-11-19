@@ -13,6 +13,8 @@ from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.image.image import Image as DocxImage
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt, Twips
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
@@ -21,6 +23,7 @@ from docx.text.run import Run
 INSTITUTION_TEMPLATE = "机构证章申请表.docx"
 PERSONAL_TEMPLATE = "个人证书及电子印章申请表.docx"
 SUPPORTED_TEMPLATE_NAMES = (INSTITUTION_TEMPLATE, PERSONAL_TEMPLATE)
+BUSINESS_TYPES = ("新办", "续期", "补办", "变更", "解锁", "注销")
 _DATE_PATTERN = r"([0-9]{4})\s*年\s*([0-9]{1,2})\s*月\s*([0-9]{1,2})\s*日"
 
 
@@ -271,10 +274,10 @@ def _fill_application_dates(
     _replace_run_spans(paragraph, replacements, "申请日期")
 
 
-def _fill_seals(document: Document, seals: tuple[bytes, ...], heading: str) -> None:
+def _fill_seals(document: Document, seals: tuple[bytes | None, ...], heading: str) -> None:
     """通过采集标题和三格结构定位，按固定行高留出边框安全距离。"""
     _require(len(seals) <= 3, "印章最多三张")
-    if not seals:
+    if not any(data is not None for data in seals):
         return
     cell = _main_table(document).cell(3, 0)
     tables = [table for table in cell.tables
@@ -288,6 +291,8 @@ def _fill_seals(document: Document, seals: tuple[bytes, ...], heading: str) -> N
     _require(row.height_rule == WD_ROW_HEIGHT_RULE.EXACTLY and not table.autofit,
              "印章采集框必须使用固定行高和列宽")
     for target, data in zip(row.cells, seals):
+        if data is None:
+            continue
         _require(not target.text.strip() and not target._tc.xpath('.//w:drawing|.//w:pict'), "印章采集框不是空白")
         _require(target.width is not None, "印章采集框缺少宽度")
         image = DocxImage.from_blob(data)
@@ -310,11 +315,52 @@ def _fill_seals(document: Document, seals: tuple[bytes, ...], heading: str) -> N
                                         height=int(image.px_height * ratio))
 
 
+def _fill_business_type(document: Document, business_type: str) -> None:
+    _require(business_type in BUSINESS_TYPES, "业务类型无效")
+    pattern = "".join(r"([□■])" + label for label in BUSINESS_TYPES)
+    matches = []
+    for paragraph in _main_table(document).rows[0]._tr.xpath(".//w:p"):
+        # 两份模板的选框混用普通方框与 Word 字形，标签可能跨 run。
+        tokens = []
+        for node in paragraph.xpath("./w:r/w:t | ./w:r/w:sym"):
+            if node.tag == qn("w:sym"):
+                tokens.append(("■", node, 0))
+            else:
+                tokens.extend((char, node, offset) for offset, char in enumerate(node.text or "")
+                              if not char.isspace())
+        match = re.fullmatch(pattern, "".join(char for char, _, _ in tokens))
+        if match:
+            matches.append([tokens[match.start(index)] for index in range(1, len(BUSINESS_TYPES) + 1)])
+    _require(len(matches) == 1, "模板顶部业务类型选框结构不一致")
+
+    for label, (char, node, offset) in zip(BUSINESS_TYPES, matches[0]):
+        if char == "■":
+            _require(node.get(qn("w:font")) == "Wingdings 2"
+                     and node.get(qn("w:char")) in {"0052", "00A3"}, "业务类型选框字形不一致")
+            node.set(qn("w:char"), "0052" if label == business_type else "00A3")
+        elif label == business_type:
+            # 将目标方框替换成同款已选字形，周围文字继续留在原 run 中。
+            before, after = node.text[:offset], node.text[offset + 1:]
+            symbol = OxmlElement("w:sym")
+            symbol.set(qn("w:font"), "Wingdings 2")
+            symbol.set(qn("w:char"), "0052")
+            node.text = before
+            node.set(qn("xml:space"), "preserve")
+            node.addnext(symbol)
+            if after:
+                tail = OxmlElement("w:t")
+                tail.set(qn("xml:space"), "preserve")
+                tail.text = after
+                symbol.addnext(tail)
+
+
 def fill_word_template(
     template_path: Path,
     output_path: Path,
     values: Mapping[str, str],
-    seals: tuple[bytes, ...] = (),
+    seals: tuple[bytes | None, ...] = (),
+    *,
+    business_type: str | None = None,
 ) -> None:
     """从固定模板生成新文件；不会覆盖模板本身。"""
     template_path = template_path.resolve()
@@ -334,6 +380,8 @@ def fill_word_template(
 
     today = date.today()
     document = Document(template_path)
+    if business_type is not None:
+        _fill_business_type(document, business_type)
     cleaned_values = {
         key: str(value).strip()
         for key, value in values.items()

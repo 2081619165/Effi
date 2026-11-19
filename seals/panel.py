@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image, ImageTk
 
-from .extraction import candidate_from_bytes, extract_docx_images
+from .extraction import UnsupportedCropMode, crop_candidate, pdf_candidates, read_seal_images
 from .pdf_pages import PdfPages, PdfPageError, file_signature
 
 
@@ -146,13 +146,10 @@ class SealPanel(ctk.CTkFrame):
                           + ("ocr_calls=0（本次复用缓存）" if self.pdf_reader.last_cache_hit else
                              " ".join(f"{key}={value}" for key, value in pdf_source.timings.items())))
                     result = ([], pdf_source.notice)
-                elif path.suffix.lower() == ".docx":
-                    result = extract_docx_images(path)
-                elif path.suffix.lower() in {".png", ".jpg", ".jpeg"}:
-                    original = candidate_from_bytes(path.read_bytes(), "图片原图，可直接使用或框选裁剪")
-                    result = ([original], "已读取原始图片并默认勾选，可直接生成 Word；需要时使用框选裁剪")
                 else:
-                    raise ValueError()
+                    result = read_seal_images(path)
+                    if path.suffix.lower() in {".png", ".jpg", ".jpeg"}:
+                        result = (result[0], "已读取原始图片并默认勾选，可直接生成 Word；需要时使用框选裁剪")
                 queue.put(("done", (result, pdf_source)))
             except PdfPageError as exc:
                 queue.put(("done", (([], str(exc)), None)))
@@ -236,10 +233,7 @@ class SealPanel(ctk.CTkFrame):
         self.pdf_source = source
         # 保留的旧 PDF 成果已有原图字节，不参与当前 PDF 待框选页去重。
         existing = {candidate.pdf_page for candidate in self.candidates if not candidate.selectable}
-        for page in source.matches:
-            if page not in existing and page in source.thumbnails:
-                candidate = candidate_from_bytes(source.thumbnails[page], f"PDF 第 {page} 页 · 待框选")
-                self.candidates.append(replace(candidate, selectable=False, position=(page, 0, 0), pdf_page=page))
+        self.candidates.extend(pdf_candidates(source, existing))
 
     def open_pdf_page(self, value, index=None):
         if self.pdf_source is None or self.pdf_loading:
@@ -645,21 +639,14 @@ class SealPanel(ctk.CTkFrame):
         def save(as_new=False):
             if token != self.generation or not bounds or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
                 return
-            output = BytesIO()
             try:
-                cropped = original.crop(bounds)
-                if cropped.mode not in {"1", "L", "LA", "P", "RGB", "RGBA", "I", "I;16"}:
-                    messagebox.showinfo("图片颜色模式不支持", "当前图片颜色模式无法无损保存为 PNG，请使用常规 RGB 图片后框选。", parent=window)
-                    return
-                cropped.save(output, format="PNG")
-                candidate = candidate_from_bytes(output.getvalue(), "人工框选的实际裁剪图片")
+                candidate = crop_candidate(source, original, original_data, bounds)
+            except UnsupportedCropMode:
+                messagebox.showinfo("图片颜色模式不支持", "当前图片颜色模式无法无损保存为 PNG，请使用常规 RGB 图片后框选。", parent=window)
+                return
             except Exception:
                 messagebox.showerror("裁剪失败", "未能保存实际裁剪图片，请重新框选或使用常规 PNG/JPG 原图。", parent=window)
                 return
-            candidate = replace(candidate, position=(source.position[0], bounds[1], bounds[0]), source_data=original_data)
-            candidate = replace(candidate, pdf_page=source.pdf_page)
-            if source.pdf_page is not None:
-                candidate = replace(candidate, context=f"PDF 第 {source.pdf_page} 页人工裁剪")
             needs_selection = as_new or index not in self.selected
             if needs_selection and len(self.selected) >= 3:
                 messagebox.showinfo("最多三张", "当前已选择三张，请取消一张后再保存；本次尚未提交。", parent=window)
