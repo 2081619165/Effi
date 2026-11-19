@@ -69,3 +69,20 @@ Set-Location D:\code\Effi
 ## 2026-11-18 Web 桌面验证环境
 
 `desktop_web/requirements.txt` 仅用于 Web 入口的源码验证。验证机需具备 WebView2 Evergreen Runtime。应用使用本地静态资源，安装验证依赖与应用运行是两个阶段。Effi 1.0 正式交付仍以原 onedir 配置为准，Web 入口尚未进入正式打包范围。
+
+## 2026-11-19 Effi 2.0 Web onedir 打包
+
+Web 版使用独立的 `Effi-Web-onedir.spec`。构建入口 `desktop_web/frozen_entry.py` 以包方式调用现有 Web 入口。配置复用 `effi_spec_common.py` 和 `effi_release_runtime_hook.py`，保留两套本地 OCR 模型、两份 Word 模板和现有诊断日志。构建时继续收集 Web 桥接间接使用的 Tk 依赖。
+
+在 Windows 开发机使用现有虚拟环境。从仓库根目录执行，已安装这两份清单中的依赖时可跳过安装命令。
+
+```powershell
+Set-Location D:\code\Effi
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt -r desktop_web/requirements.txt
+.\.venv\Scripts\python.exe -m PyInstaller Effi-Web-onedir.spec
+```
+
+- 默认构建中间目录为 `build/Effi-Web-onedir/`，交付目录为 `dist/Effi-Web/`，入口为 `dist/Effi-Web/Effi-Web.exe`。交付整个目录或保持目录结构的 ZIP。
+- `_internal/` 下包含 `desktop_web/assets/`、模型、模板及运行依赖。HTML、CSS、JavaScript 从本地读取。EXE 使用无控制台模式。
+- 目标机需要 Microsoft Edge WebView2 Evergreen Runtime 和可用的 Windows .NET Framework。WebView2 Runtime 由目标机提供，可在隔离环境中先通过受信任的离线安装包部署。缺失时程序沿用现有提示并退出。首次启动前请完整解压，双击 `Effi-Web.exe`，应用运行无需 Python、Word 或 LibreOffice。
+- 出包后在无开发环境的 Windows 机断网验收启动、界面与文件对话框、PDF 和图片 OCR、印章框选排序、两份 Word 模板导出及 `%LOCALAPPDATA%\Effi\logs`。另在缺少 WebView2 的环境检查启动提示。构建和实机验收结果待记录。
