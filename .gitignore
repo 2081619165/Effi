@@ -69,3 +69,5 @@ config.local.*
 
 # 含敏感历史的本机备份，禁止上传
 .private-backup/
+
+ai_ocr_config.json

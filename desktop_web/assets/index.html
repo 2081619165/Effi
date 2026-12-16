@@ -9,7 +9,7 @@
 <script defer src="app.js"></script>
 </head>
 <body>
-<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<svg class="sprite" aria-hidden="true" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
   <!-- 品牌标记：笔尖 / 提取 -->
   <symbol id="mark" viewBox="0 0 20 20">
     <rect x=".9" y=".9" width="18.2" height="18.2" rx="5" fill="#3D4C63"/>
@@ -53,10 +53,16 @@
         <div class="src-meta" id="srcMeta">支持 PDF、PNG、JPG、JPEG</div>
       </div>
       <div class="src-actions">
+        <label class="ai-switch" title="开启后使用云端视觉大模型提取，关闭则使用本地 OCR">
+          <input type="checkbox" id="aiToggle" role="switch" disabled>
+          <span>AI 识图</span>
+        </label>
+        <button class="btn btn-ghost" id="btnAiConfig" disabled>API 配置</button>
+        <span class="src-divider" aria-hidden="true"></span>
         <button class="btn btn-ghost" id="btnPick" disabled>选择文件</button>
         <button class="btn btn-tinted" id="btnExtract" disabled>
           <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><use href="#i-extract"/></svg>
-          开始提取
+          <span id="extractLabel">开始提取</span>
         </button>
       </div>
       <div class="src-ribbon" id="ribbon" aria-hidden="true"><i></i></div>
@@ -173,6 +179,34 @@
   </footer>
   <div class="toast" id="toast" role="status"></div>
 </div>
+
+<dialog id="aiConfigDialog" aria-labelledby="aiConfigTitle">
+  <form id="aiConfigForm">
+    <h2 id="aiConfigTitle">AI 识图 API 配置</h2>
+    <p class="ai-config-desc">支持任意兼容 OpenAI 接口格式的视觉大模型，配置仅保存在本机。</p>
+    <div class="ai-field">
+      <label for="aiBaseUrl">API Base URL</label>
+      <input id="aiBaseUrl" type="url" placeholder="例如 [https://open.bigmodel.cn/api/paas/v4](https://open.bigmodel.cn/api/paas/v4)" autocomplete="off">
+    </div>
+    <div class="ai-field">
+      <label for="aiApiKey">API Key</label>
+      <input id="aiApiKey" type="password" placeholder="请输入你的 API Key" autocomplete="off">
+    </div>
+    <div class="ai-field">
+      <label for="aiModel">视觉模型名称</label>
+      <input id="aiModel" type="text" placeholder="例如 glm-4.6v-flash / qwen-vl-max" autocomplete="off">
+    </div>
+    <p class="ai-test-status" id="aiTestStatus" role="status"></p>
+    <div class="dialog-actions ai-dialog-actions">
+      <button type="button" class="btn btn-ghost" id="btnAiClear">清空</button>
+      <button type="button" class="btn btn-tinted" id="btnAiTest">测试连接</button>
+      <span class="ai-spacer"></span>
+      <button type="button" class="btn btn-ghost" id="btnAiCancel">取消</button>
+      <button type="submit" class="btn btn-primary" id="btnAiSave">保存配置</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="pageDialog" aria-labelledby="pageTitle">
   <form id="pageForm">
     <h2 id="pageTitle">选择申请表目标页</h2>

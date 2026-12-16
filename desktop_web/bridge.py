@@ -5,6 +5,13 @@ from pathlib import Path
 from threading import Lock, Thread
 from time import perf_counter
 
+from ai_ocr_engine import (
+    extract_fields_with_ai,
+    is_ai_configured,
+    load_ai_config,
+    save_ai_config,
+    test_ai_connection,
+)
 from application_processing import (
     EXTRACT_SPECS, FIELD_KEYS, FIELD_SECTIONS, MANUAL_KEYS, RESOURCE_DIR,
     PROJECT_DIR, TEMPLATE_DIR, SPEC_BY_KEY, application_word_name_is_safe,
@@ -39,6 +46,7 @@ class ApplicationBridge(SealSession):
         self._business_type = BUSINESS_TYPES[0]
         # 仅当前程序运行期间保留，切换模板不会重置。
         self._fill_signature_names = False
+        self._ai_config = load_ai_config()
         self._started = None
         self._state = "idle"
         self._message = "等待选择文件"
@@ -87,11 +95,50 @@ class ApplicationBridge(SealSession):
             "business_type": self._business_type, "business_types": BUSINESS_TYPES,
             "fill_signature_names": self._fill_signature_names,
             "export_name": self._export_name,
+            "ai_ocr": {
+                "enabled": bool(self._ai_config.get("enabled", False)),
+                "configured": is_ai_configured(self._ai_config),
+                "model": str(self._ai_config.get("model") or ""),
+            },
             "seals": self._seal_state(),
             "task": {"state": self._state, "message": self._message,
                      "elapsed": elapsed, "page_count": self._page_count,
                      "timings": self._timings},
         }
+
+    def get_ai_config(self):
+        with self._lock:
+            self._ai_config = load_ai_config()
+            return {
+                "base_url": str(self._ai_config.get("base_url") or ""),
+                "api_key": str(self._ai_config.get("api_key") or ""),
+                "model": str(self._ai_config.get("model") or ""),
+                "enabled": bool(self._ai_config.get("enabled", False)),
+            }
+
+    def save_ai_config(self, base_url, api_key, model):
+        with self._lock:
+            self._ai_config = save_ai_config({
+                "base_url": str(base_url or ""),
+                "api_key": str(api_key or ""),
+                "model": str(model or ""),
+            })
+            self._change()
+            return {"status": "saved", "snapshot": self._snapshot()}
+
+    def set_ai_ocr_enabled(self, enabled):
+        with self._lock:
+            if isinstance(enabled, bool) and enabled != bool(self._ai_config.get("enabled", False)):
+                self._ai_config = save_ai_config({"enabled": enabled})
+                self._change()
+            return self._snapshot()
+
+    def test_ai_config(self, base_url, api_key, model):
+        try:
+            reply = test_ai_connection(str(base_url or ""), str(api_key or ""), str(model or ""))
+            return {"ok": True, "message": f"连接成功（模型回复：{reply}）"}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
 
     def choose_file(self):
         try:
@@ -212,18 +259,29 @@ class ApplicationBridge(SealSession):
             if (generation != self._generation or self._path is None or self._closed
                     or self._state in {"running", "choose_page"}):
                 return self._snapshot()
-            record_resources(RESOURCE_DIR)
-            if not models_are_ready():
-                self._state, self._message = "failed", "本地 OCR 模型不可用，请检查两套模型文件。"
-                self._change()
-                return self._snapshot()
+            use_ai = bool(self._ai_config.get("enabled", False))
+            if use_ai:
+                if not is_ai_configured(self._ai_config):
+                    self._state = "failed"
+                    self._message = "请先点击「API 配置」填写接口地址、API Key 和模型名称。"
+                    self._change()
+                    return self._snapshot()
+            else:
+                record_resources(RESOURCE_DIR)
+                if not models_are_ready():
+                    self._state, self._message = "failed", "本地 OCR 模型不可用，请检查两套模型文件。"
+                    self._change()
+                    return self._snapshot()
             self._generation += 1
             self._started = perf_counter()
             self._elapsed = self._timings = None
             self._reset_fields()
             if self._path.suffix.lower() == ".pdf":
                 self._reset_seals(preserve=True)
-            self._launch()
+            if use_ai:
+                self._launch_ai()
+            else:
+                self._launch()
             return self._snapshot()
 
     def submit_page(self, generation, page):
@@ -248,11 +306,63 @@ class ApplicationBridge(SealSession):
         self._change()
         Thread(target=self._run, args=(self._path, self._generation, page, self._seal_token), daemon=True).start()
 
+    def _launch_ai(self):
+        model = self._ai_config.get("model") or "云端模型"
+        self._state, self._message = "running", f"正在调用 AI 识图（{model}）…"
+        self._page_count = None
+        self._change()
+        cfg_copy = dict(self._ai_config)
+        Thread(
+            target=self._run_ai,
+            args=(self._path, self._generation, self._seal_token, cfg_copy),
+            daemon=True,
+        ).start()
+
     def _complete(self, state, message):
         self._state, self._message = state, message
         self._elapsed = perf_counter() - self._started
         self._started = self._page_count = None
         self._change()
+
+    def _run_ai(self, path, generation, seal_token, ai_config):
+        auto_seals_queued = False
+
+        def current():
+            return not self._closed and generation == self._generation
+
+        def queue_auto_seals():
+            nonlocal auto_seals_queued
+            if (path.suffix.lower() == ".pdf" and self._seal_token == seal_token
+                    and not self._other_source and not self._seal_busy and self._pdf_source is None):
+                auto_seals_queued = True
+                self._seal_busy = True
+                self._seal_update("正在按文字层和缓存查找印章页")
+
+        try:
+            field_specs = [(key, label) for _, fields in FIELD_SECTIONS for key, label in fields]
+            extracted = extract_fields_with_ai(path, field_specs, ai_config)
+            with self._lock:
+                if not current():
+                    return
+                queue_auto_seals()
+                matched = 0
+                for key in FIELD_KEYS:
+                    value = extracted.get(key, "").strip()
+                    if value:
+                        self._fields[key] = value
+                        self._status[key] = "AI 识别，待核对"
+                        matched += 1
+                self._complete(
+                    "finished",
+                    f"AI 提取完成（识别 {matched} 项），请核对字段",
+                )
+            if auto_seals_queued:
+                self._load_seals(path, seal_token, False)
+        except Exception as exc:
+            record_unhandled("Web AI OCR worker", type(exc), exc, exc.__traceback__)
+            with self._lock:
+                if current() and self._state == "running":
+                    self._complete("failed", f"AI 识图失败：{exc}")
 
     def _run(self, path, generation, page, seal_token):
         # 所有回写都验证任务代次，换文件后旧任务只释放已有资源。

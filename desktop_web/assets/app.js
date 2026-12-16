@@ -87,6 +87,16 @@ function applySnapshot(state) {
       editor.status.classList.toggle("warn", /待核对|需补充|未通过/.test(editor.status.title));
     }
   }
+  const aiOcr = state.ai_ocr || {enabled: false, configured: false, model: ""};
+  $("#aiToggle").checked = aiOcr.enabled;
+  $("#aiToggle").disabled = running || choosing;
+  $("#btnAiConfig").disabled = running || choosing;
+  $("#btnAiConfig").classList.toggle("needs-config", aiOcr.enabled && !aiOcr.configured);
+  $("#btnAiConfig").title = aiOcr.configured
+    ? `当前模型：${aiOcr.model}`
+    : "点击配置云端 AI 识图接口";
+  $("#extractLabel").textContent = aiOcr.enabled ? "AI 提取" : "开始提取";
+
   $("#srcName").textContent = state.file?.name ?? "尚未选择文件";
   $("#srcName").title = state.file?.name ?? "";
   $("#srcMeta").textContent = state.file
@@ -153,6 +163,81 @@ function send(operation, onSuccess = applySnapshot, onError = () => {}) {
   return next;
 }
 
+/* ---------------- AI 识图开关与 API 配置弹窗 ---------------- */
+const aiConfigDialog = $("#aiConfigDialog");
+
+$("#aiToggle").addEventListener("change", event => {
+  const enabled = event.target.checked;
+  send(() => api.set_ai_ocr_enabled(enabled), state => {
+    applySnapshot(state);
+    if (enabled && !state.ai_ocr?.configured) {
+      toast("已开启 AI 识图，请先点击「API 配置」填写接口信息");
+    }
+  }, () => {
+    event.target.checked = Boolean(current?.ai_ocr?.enabled);
+  });
+});
+
+$("#btnAiConfig").addEventListener("click", async () => {
+  if (!api) return;
+  $("#aiTestStatus").textContent = "";
+  $("#aiTestStatus").className = "ai-test-status";
+  try {
+    const cfg = await api.get_ai_config();
+    $("#aiBaseUrl").value = cfg.base_url || "";
+    $("#aiApiKey").value = cfg.api_key || "";
+    $("#aiModel").value = cfg.model || "";
+    aiConfigDialog.showModal();
+  } catch {
+    toast("读取 API 配置失败");
+  }
+});
+
+$("#btnAiCancel").addEventListener("click", () => aiConfigDialog.close());
+
+$("#btnAiClear").addEventListener("click", () => {
+  $("#aiBaseUrl").value = "";
+  $("#aiApiKey").value = "";
+  $("#aiModel").value = "";
+  $("#aiTestStatus").textContent = "已清空输入框，点击「保存配置」生效";
+  $("#aiTestStatus").className = "ai-test-status";
+});
+
+$("#btnAiTest").addEventListener("click", async () => {
+  if (!api) return;
+  const baseUrl = $("#aiBaseUrl").value.trim();
+  const apiKey = $("#aiApiKey").value.trim();
+  const model = $("#aiModel").value.trim();
+  const statusEl = $("#aiTestStatus");
+  const testBtn = $("#btnAiTest");
+  statusEl.textContent = "正在测试连接…";
+  statusEl.className = "ai-test-status";
+  testBtn.disabled = true;
+  try {
+    const res = await api.test_ai_config(baseUrl, apiKey, model);
+    statusEl.textContent = res.message || (res.ok ? "连接成功" : "连接失败");
+    statusEl.className = "ai-test-status " + (res.ok ? "ok" : "err");
+  } catch {
+    statusEl.textContent = "测试请求异常，请重试";
+    statusEl.className = "ai-test-status err";
+  } finally {
+    testBtn.disabled = false;
+  }
+});
+
+$("#aiConfigForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const baseUrl = $("#aiBaseUrl").value.trim();
+  const apiKey = $("#aiApiKey").value.trim();
+  const model = $("#aiModel").value.trim();
+  send(() => api.save_ai_config(baseUrl, apiKey, model), result => {
+    if (result.snapshot) applySnapshot(result.snapshot);
+    aiConfigDialog.close();
+    toast("AI 识图配置已保存到本机");
+  });
+});
+
+/* ---------------- 原有文件、提取、印章与导出逻辑 ---------------- */
 $("#btnPick").addEventListener("click", async () => {
   if (!api || picking) return;
   picking = true;
