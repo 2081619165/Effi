@@ -5,12 +5,12 @@ from pathlib import Path
 from threading import Lock, Thread
 from time import perf_counter
 
-from application_extractor import (
+from application_processing import (
     EXTRACT_SPECS, FIELD_KEYS, FIELD_SECTIONS, MANUAL_KEYS, RESOURCE_DIR,
     PROJECT_DIR, TEMPLATE_DIR, SPEC_BY_KEY, application_word_name_is_safe,
-    application_word_values, record_resources, run_application_extraction,
+    application_word_values, run_application_extraction,
 )
-from diagnostics import record_unhandled
+from diagnostics import record_resources, record_unhandled
 from ocr_runtime import IMAGE_SUFFIXES, models_are_ready
 from seals.pdf_pages import PdfPages
 from word_template_filler import (
@@ -37,6 +37,8 @@ class ApplicationBridge(SealSession):
         self._closed = False
         self._template = "org"
         self._business_type = BUSINESS_TYPES[0]
+        # 仅当前程序运行期间保留，切换模板不会重置。
+        self._fill_signature_names = False
         self._started = None
         self._state = "idle"
         self._message = "等待选择文件"
@@ -83,6 +85,7 @@ class ApplicationBridge(SealSession):
             "file": self._file, "sections": sections,
             "template": self._template, "templates": TEMPLATES,
             "business_type": self._business_type, "business_types": BUSINESS_TYPES,
+            "fill_signature_names": self._fill_signature_names,
             "export_name": self._export_name,
             "seals": self._seal_state(),
             "task": {"state": self._state, "message": self._message,
@@ -143,6 +146,13 @@ class ApplicationBridge(SealSession):
                 self._change()
             return self._snapshot()
 
+    def set_fill_signature_names(self, enabled):
+        with self._lock:
+            if isinstance(enabled, bool) and enabled != self._fill_signature_names:
+                self._fill_signature_names = enabled
+                self._change()
+            return self._snapshot()
+
     def export_word(self, generation):
         # 快照与列表顺序一次取齐；打开原生对话框和写入文件时释放锁。
         with self._lock:
@@ -155,6 +165,7 @@ class ApplicationBridge(SealSession):
                 return {"status": "error", "message": "未找到所选 Word 模板"}
             values = application_word_values(name, self._fields)
             business_type = self._business_type
+            fill_signature_names = self._fill_signature_names
             chosen = [entry for entry in self._entries if entry.selected]
             if len(chosen) > 3 or any(not entry.export_image for entry in chosen):
                 return {"status": "error", "message": "勾选的印章无效，请核对候选"}
@@ -177,7 +188,10 @@ class ApplicationBridge(SealSession):
             with self._lock:
                 if self._closed or generation != self._generation:
                     return {"status": "cancelled"}
-            fill_word_template(template, output, values, seals=seals, business_type=business_type)
+            fill_word_template(
+                template, output, values, seals=seals, business_type=business_type,
+                fill_signature_names=fill_signature_names,
+            )
             with self._lock:
                 if not self._closed and generation == self._generation:
                     self._export_name = output.name

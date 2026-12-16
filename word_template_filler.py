@@ -168,7 +168,9 @@ def _fill_personal(document: Document, values: Mapping[str, str]) -> None:
         _require(found == set(fields), "基本信息字段占位符缺失")
 
 
-def _fill_personal_declaration(document: Document, values: Mapping[str, str]) -> None:
+def _fill_personal_declaration(
+    document: Document, values: Mapping[str, str], *, fill_signature_names: bool
+) -> None:
     cell = _main_table(document).cell(3, 0)
     paragraph = cell.paragraphs[2]
     match = re.match(
@@ -198,6 +200,8 @@ def _fill_personal_declaration(document: Document, values: Mapping[str, str]) ->
         signature.text == "经办人签字：\t申请人签字：",
         "个人签字填写位置不一致",
     )
+    if not fill_signature_names:
+        return
     replacements = []
     for match, value in zip(re.finditer("：", signature.text), (agent, applicant)):
         replacements.append((*match.span(), "：" + value))
@@ -361,6 +365,7 @@ def fill_word_template(
     seals: tuple[bytes | None, ...] = (),
     *,
     business_type: str | None = None,
+    fill_signature_names: bool = True,
 ) -> None:
     """从固定模板生成新文件；不会覆盖模板本身。"""
     template_path = template_path.resolve()
@@ -396,7 +401,7 @@ def fill_word_template(
     _fill_application_dates(document, template_path.name, today)
     if template_path.name == PERSONAL_TEMPLATE:
         _fill_personal_delegation_start_date(document, today)
-        _fill_personal_declaration(document, cleaned_values)
+        _fill_personal_declaration(document, cleaned_values, fill_signature_names=fill_signature_names)
     heading = "单位公章采集处" if template_path.name == INSTITUTION_TEMPLATE else "个人章采集处"
     _fill_seals(document, seals, heading)
     document.save(output_path)

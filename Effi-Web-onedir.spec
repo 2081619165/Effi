@@ -3,9 +3,6 @@
 from pathlib import Path
 import sys
 
-from PyInstaller.utils.hooks import collect_data_files
-
-
 project_dir = Path(SPECPATH)
 sys.path.insert(0, str(project_dir))
 from effi_spec_common import collect_build_inputs
@@ -13,9 +10,6 @@ from effi_spec_common import collect_build_inputs
 
 datas, binaries, hiddenimports, excludes = collect_build_inputs(project_dir)
 datas.append((str(project_dir / "desktop_web" / "assets"), "desktop_web/assets"))
-
-# Web 桥接目前仍导入旧模块中的共用业务，保留其间接依赖。
-datas += collect_data_files("customtkinter", includes=["assets/**/*"])
 
 # pywebview 和 pythonnet 的 PyInstaller 钩子收集桥接脚本及原生库。
 hiddenimports += ["webview.platforms.winforms", "webview.platforms.edgechromium"]

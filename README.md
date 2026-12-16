@@ -21,19 +21,21 @@ Effi 是用于数字证书申请资料处理的 Windows 本地客服辅助工具
 
 | 路径 | 职责 |
 | --- | --- |
-| `application_extractor.py` | 程序入口、GUI、客户字段识别与编辑、任务调度、Word 导出 |
+| `application_extractor.py` | 旧 Tk 启动入口、界面交互和任务调度 |
+| `application_processing/` | Tk 和 Web 共用的申请资料提取、字段校验、资源路径和 Word 导出映射 |
+| `desktop_web/` | Effi 2.0 Web 入口、桥接和本地界面资源 |
 | `ocr_runtime.py` | 本地模型加载、日志抑制、PDF 渲染和图片读取 |
 | `ocr_utils.py` | OCR 文本块、坐标和归一化工具 |
 | `word_template_filler.py` | 模板结构校验、字段与日期替换、共用三格图片填充 |
 | `seals/panel.py` | 来源、统一候选列表、预览与框选窗口 |
 | `seals/extraction.py` | 原始图片读取、DOCX 内嵌图片和候选数据结构 |
 | `seals/pdf_pages.py` | 印章填报页查找、缓存、按需 OCR、高清渲染 |
-| `seals/regions.py` | 采集标签工具及历史区域检测实现，清理前须核对调用 |
+| `seals/regions.py` | 识别 DOCX 印章采集区域标签 |
 | `templates/` | 两份正式空白 Word 模板 |
 | `tools/` | 独立技术验证工具，正式业务模块无需依赖该脚本 |
 | `effi_spec_common.py` | PyInstaller 共用资源和动态依赖收集 |
 | `effi_release_runtime_hook.py` | 正式 onedir 运行时设置 |
-| `Effi-onedir.spec` | 正式目录包配置 |
+| `Effi-Web-onedir.spec`、`Effi-onedir.spec` | 分别构建 Web 版和旧 Tk 版目录包 |
 | `docs/` | 进度、问题、决策和打包说明 |
 
 ## 本地开发
@@ -60,7 +62,7 @@ py -3.10 -m venv .venv
 
 ## Effi 2.0 Web 提取与核对
 
-在 Windows 开发机确认已安装 Microsoft Edge WebView2 Evergreen Runtime，然后在仓库根目录运行。pywebview 仅列在验证入口的独立依赖清单中。
+在 Windows 开发机确认已安装 Microsoft Edge WebView2 Evergreen Runtime，然后在仓库根目录运行。Web 依赖列在独立清单中。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r desktop_web/requirements.txt
@@ -69,14 +71,16 @@ py -3.10 -m venv .venv
 
 从原生对话框选择 PDF 或图片，点击“开始提取”调用同一套本地 OCR 模型。遇到无法唯一定位的 PDF，可在页面内输入目标页或取消。提取结束后可编辑字段并切换模板。印章区支持当前 PDF、其他 PDF、DOCX 或独立图片，框选后可按列表顺序勾选最多三张。点击“生成 Word 申请表”，在原生保存对话框中选择位置。
 
+个人证书导出可开启“自动填姓名”，将经办人和申请人姓名填写到各自签字栏。默认关闭，切换模板会保留本次运行的选择。
+
 ## 生成与交付
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller Effi-onedir.spec
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt -r desktop_web/requirements.txt
+.\.venv\Scripts\python.exe -m PyInstaller Effi-Web-onedir.spec
 ```
 
-配置的默认输出为 `dist/Effi/`，入口为 `dist/Effi/Effi.exe`，依赖和业务资源位于 `_internal/`。交付整个目录。实际本地归档中已有 `dist/Effi-v3/`，版本后缀属于归档命名，spec 输出名称仍为 `Effi`。详细步骤见 [打包说明](docs/PACKAGING.md)。
+Web 版默认输出为 `dist/Effi-Web/`，入口为 `Effi-Web.exe`。交付整个目录，包含 `_internal/`。旧 Tk 版可继续使用 `Effi-onedir.spec`，输出至 `dist/Effi/`。详细步骤见 [打包说明](docs/PACKAGING.md)。
 
 ## 使用要点
 

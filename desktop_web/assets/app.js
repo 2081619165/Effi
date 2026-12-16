@@ -99,6 +99,10 @@ function applySnapshot(state) {
     businessType.disabled = false;
   }
   businessType.value = state.business_type;
+  $("#signatureOption").hidden = state.template !== "person";
+  const signatureSwitch = $("#fillSignatureNames");
+  signatureSwitch.checked = state.fill_signature_names;
+  signatureSwitch.disabled = false;
   $("#outFile").textContent = state.export_name ? "已保存：" + state.export_name : "";
   $("#outFile").title = state.export_name || "";
   $("#btnGen").disabled = exporting || running || choosing;
@@ -201,6 +205,12 @@ $("#businessType").addEventListener("change", event => {
   const choice = event.target.value;
   send(() => api.set_business_type(choice), applySnapshot, () => {
     event.target.value = current.business_type;
+  });
+});
+$("#fillSignatureNames").addEventListener("change", event => {
+  const enabled = event.target.checked;
+  send(() => api.set_fill_signature_names(enabled), applySnapshot, () => {
+    event.target.checked = current.fill_signature_names;
   });
 });
 $("#timingButton").addEventListener("click", () => {

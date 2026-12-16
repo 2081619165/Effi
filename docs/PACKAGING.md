@@ -72,7 +72,7 @@ Set-Location D:\code\Effi
 
 ## 2026-11-19 Effi 2.0 Web onedir 打包
 
-Web 版使用独立的 `Effi-Web-onedir.spec`。构建入口 `desktop_web/frozen_entry.py` 以包方式调用现有 Web 入口。配置复用 `effi_spec_common.py` 和 `effi_release_runtime_hook.py`，保留两套本地 OCR 模型、两份 Word 模板和现有诊断日志。构建时继续收集 Web 桥接间接使用的 Tk 依赖。
+Web 版使用独立的 `Effi-Web-onedir.spec`。构建入口 `desktop_web/frozen_entry.py` 以包方式调用现有 Web 入口。配置复用 `effi_spec_common.py` 和 `effi_release_runtime_hook.py`，保留两套本地 OCR 模型、两份 Word 模板和现有诊断日志。Web 桥接已直接引用 `application_processing`，Web spec 移除显式的 CustomTkinter 资源收集，仍交由 PyInstaller 分析第三方库的间接依赖。旧 Tk spec 和开发依赖清单继续用于回退。
 
 在 Windows 开发机使用现有虚拟环境。从仓库根目录执行，已安装这两份清单中的依赖时可跳过安装命令。
 

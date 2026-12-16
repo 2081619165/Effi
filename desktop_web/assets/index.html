@@ -134,9 +134,15 @@
             </div>
           </div>
 
-          <div class="business-type">
-            <label for="businessType">业务类型</label>
-            <select id="businessType" disabled><option>新办</option></select>
+          <div class="export-options">
+            <div class="business-type">
+              <label for="businessType">业务类型</label>
+              <select id="businessType" title="业务类型" disabled><option>新办</option></select>
+            </div>
+            <label class="signature-option" id="signatureOption" hidden>
+              <input type="checkbox" id="fillSignatureNames" role="switch" disabled>
+              <span>自动填姓名</span>
+            </label>
           </div>
 
           <div class="out-meta">
